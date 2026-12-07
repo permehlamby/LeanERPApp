@@ -32,6 +32,16 @@ export function createReads(call: CoreCall) {
     /** Every active account of a company, all pages. */
     allGlAccounts: (companyId: string) =>
       allPages<unknown>((cursor) => read<S["MasterRowList"]>("gl-accounts:list", { include_inactive: false, filter: { company_id: companyId }, limit: 500, cursor })),
+    /** Pickers for journal lines: VAT codes of the company, VAT classes, dimension types and dimension values (all pages). */
+    allTaxCodes: (companyId: string) =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-codes:list", { include_inactive: false, filter: { company_id: companyId }, limit: 500, cursor })),
+    allTaxClasses: () =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-classes:list", { include_inactive: false, limit: 500, cursor })),
+    allDimensionTypes: () =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("dimension-types:list", { include_inactive: false, limit: 500, cursor })),
+    allDimensionValues: () =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("dimension-values:list", { include_inactive: false, limit: 500, cursor })),
+
     /** Every partner (codes only, no personal data), all pages. */
     allPartners: () =>
       allPages<S["PartnerRead"]>((cursor) => read<S["PartnerList"]>("business-partners:list", { include_pii: false, include_extensions: false, limit: 500, cursor })),

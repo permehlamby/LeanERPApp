@@ -47,13 +47,17 @@ const problemErrors = (p: unknown): CoreProblemError[] =>
  * Order: load, local checks, post with the batch's idempotency key, then record the result.
  * The core is the authority: nothing here retries by itself and nothing is marked POSTED without a core OK.
  */
-export async function postBatch(deps: { store: JournalStore; call: CoreCall }, batchId: string): Promise<PostOutcome> {
+export async function postBatch(
+  deps: { store: JournalStore; call: CoreCall },
+  batchId: string,
+  opts: { taxIsGenerated?: boolean } = {},
+): Promise<PostOutcome> {
   const loaded = await deps.store.load(batchId);
   if (!loaded) return { kind: "not_found" };
   const { batch, lines } = loaded;
   if (batch.status === "POSTED") return { kind: "already_posted" };
 
-  const issues = checkLocally(batch, lines);
+  const issues = checkLocally(batch, lines, opts);
   if (issues.length) return { kind: "invalid", issues };
 
   let env: Envelope;

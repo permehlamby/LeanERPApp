@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AccountPicker } from "../app/AccountPicker";
 import { useServices } from "../app/services";
 import { useCompany } from "../app/company";
 import { formatCoreError, useAsync, type CoreErrorLike } from "../app/hooks";
+import type { DimensionType, DimensionValue, TaxClass, TaxCode } from "../app/types";
 import { Empty, Loading, Problem } from "../app/ui";
 import { isDecimal, isZero, sumDecimals } from "../journal/decimal";
 import { fmtAmount, signedAmount, splitSigned } from "../journal/decimal-ui";
-import { checkLocally, DOCUMENT_TYPES, type DocumentType, type JournalBatch, type JournalLine } from "../journal/journal";
+import { fromLineDimensions, toLineDimensions } from "../journal/dimensions";
+import { checkLocally, DOCUMENT_TYPES, isTaxedLine, type DocumentType, type JournalBatch, type JournalLine } from "../journal/journal";
+import { detailCount, emptyRow, normAmount, type Row } from "./journal-row";
+import { LineDetails } from "./LineDetails";
 import { newBatchFields, type BatchFields, type BatchSummary } from "../journal/journal-repo";
 import { postBatch, type PostOutcome } from "../journal/post";
 
@@ -19,18 +23,6 @@ const TYPE_LABEL: Record<DocumentType, string> = {
   PAYMENT: "Betaling",
 };
 const NEEDS_PARTNER = new Set<DocumentType>(["AP_INVOICE", "AP_CREDIT", "AR_INVOICE", "AR_CREDIT"]);
-
-interface Row {
-  key: string;
-  accountText: string;
-  account_id: string;
-  debit: string;
-  credit: string;
-  text: string;
-  partner_id: string;
-  due_date: string;
-}
-const emptyRow = (): Row => ({ key: crypto.randomUUID(), accountText: "", account_id: "", debit: "", credit: "", text: "", partner_id: "", due_date: "" });
 
 export function Journal() {
   const { repo } = useServices();
@@ -73,6 +65,18 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
 
   const loaded = useAsync(() => (batchId ? repo.get(batchId) : Promise.resolve(null)), [repo, batchId]);
   const partners = useAsync(() => reads.allPartners(), [reads, company.company_id]);
+  const taxCodesQ = useAsync(() => reads.allTaxCodes(company.company_id), [reads, company.company_id]);
+  const taxClassesQ = useAsync(() => reads.allTaxClasses(), [reads]);
+  const dimTypesQ = useAsync(() => reads.allDimensionTypes(), [reads]);
+  const dimValuesQ = useAsync(() => reads.allDimensionValues(), [reads]);
+  const taxCodes = (taxCodesQ.data ?? []) as TaxCode[];
+  const taxClasses = (taxClassesQ.data ?? []) as TaxClass[];
+  const dimTypes = (dimTypesQ.data ?? []) as DimensionType[];
+  // a value is usable when it belongs to no company or to this one (core spec 07)
+  const dimValues = useMemo(
+    () => ((dimValuesQ.data ?? []) as DimensionValue[]).filter((v) => !v.company_id || v.company_id === company.company_id),
+    [dimValuesQ.data, company.company_id],
+  );
 
   const [fields, setFields] = useState<BatchFields>(() => newBatchFields(company.company_id, company.local_currency));
   const [rows, setRows] = useState<Row[]>(() => [emptyRow(), emptyRow()]);
@@ -88,17 +92,25 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
     const { id: _id, status: _s, content_version: _v, posted_document_number: _n, last_rejection: _r, updated_at: _u, ...f } = d.batch;
     setFields(f);
     setRows(d.lines.map((l) => ({
-      key: crypto.randomUUID(),
+      ...emptyRow(),
       accountText: label(l.account_id),
       account_id: l.account_id,
       ...splitSigned(l.amount_tc),
       text: l.line_text ?? "",
       partner_id: l.open_item?.partner_id ?? "",
       due_date: l.open_item?.due_date ?? "",
+      tax_code_id: l.tax_code_id ?? "",
+      tax_class_id: l.tax_class_id ?? "",
+      tax_date: l.tax_date ?? "",
+      origin_country: l.origin_country ?? "",
+      destination_country: l.destination_country ?? "",
+      tax_amount: l.tax_amount_tc ?? "",
+      deductible_tax: l.deductible_tax_amount_tc ?? "",
+      dims: fromLineDimensions(l.dimensions, dimTypes),
     })));
-    // label depends on the accounts being loaded; re-run when they arrive
+    // labels and dimension types depend on lists that load separately; map again when they arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded.data, accounts.data]);
+  }, [loaded.data, accounts.data, dimTypesQ.data]);
 
   const readOnly = summary?.status === "POSTED";
   const partnerList = partners.data ?? [];
@@ -109,25 +121,52 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
   const used = rows.filter((r) => r.account_id || r.debit.trim() || r.credit.trim() || r.accountText.trim());
   const lines: JournalLine[] = used.map((r, i) => {
     const acc = accountById.get(r.account_id);
-    const needsOpenItem = acc && acc.open_item_mode && acc.open_item_mode !== "NONE";
+    const mode = acc?.open_item_mode ?? "NONE";
+    // Core rules (JournalDocumentPoster): a control account needs partner and due date, and the partner of the
+    // document; an open-item account takes a due date but no partner; other accounts take no open item at all.
+    const open_item =
+      mode === "CONTROL" ? { partner_id: fields.partner_id || r.partner_id || null, due_date: r.due_date || null }
+      : mode === "GL_OPEN_ITEM" ? { partner_id: null, due_date: r.due_date || null }
+      : null;
     return {
       line_ref: String(i + 1),
       position: i + 1,
       account_id: r.account_id,
       amount_tc: signedAmount(r.debit, r.credit) ?? "",
       line_text: r.text || null,
-      open_item: needsOpenItem ? { partner_id: r.partner_id || fields.partner_id || null, due_date: r.due_date || null } : null,
+      open_item,
+      dimensions: toLineDimensions(r.dims, dimTypes),
+      tax_code_id: r.tax_code_id || null,
+      tax_class_id: r.tax_class_id || null,
+      tax_date: r.tax_date || null,
+      origin_country: r.origin_country.trim() || null,
+      destination_country: r.destination_country.trim() || null,
+      tax_amount_tc: normAmount(r.tax_amount),
+      deductible_tax_amount_tc: normAmount(r.deductible_tax),
     };
   });
+  const taxedAt = (i: number) => isTaxedLine(lines[i], accountById.get(lines[i].account_id)?.tax_code_rule);
+  const taxIsGenerated = lines.some((_, i) => taxedAt(i));
   const asBatch: JournalBatch = { id: batchId ?? "new", ...fields, status: "OPEN", content_version: summary?.content_version ?? 0 };
-  const issues = checkLocally(asBatch, lines);
+  const issues = checkLocally(asBatch, lines, { taxIsGenerated });
   const uiIssues: string[] = [];
   used.forEach((r, i) => {
-    if (r.accountText.trim() && !r.account_id) uiIssues.push(`Linje ${i + 1}: kontoen findes ikke i kontoplanen`);
+    const n = i + 1;
+    const acc = accountById.get(r.account_id);
+    if (r.accountText.trim() && !r.account_id) uiIssues.push(`Linje ${n}: kontoen findes ikke i kontoplanen`);
     const a = signedAmount(r.debit, r.credit);
-    if (a === null && (r.debit.trim() || r.credit.trim())) uiIssues.push(`Linje ${i + 1}: ugyldigt beløb eller både debet og kredit udfyldt`);
-    if (a !== null && isZero(a)) uiIssues.push(`Linje ${i + 1}: beløb mangler`);
-    if (a === null && !r.debit.trim() && !r.credit.trim()) uiIssues.push(`Linje ${i + 1}: beløb mangler`);
+    if (a === null && (r.debit.trim() || r.credit.trim())) uiIssues.push(`Linje ${n}: ugyldigt beløb eller både debet og kredit udfyldt`);
+    if (a !== null && isZero(a)) uiIssues.push(`Linje ${n}: beløb mangler`);
+    if (a === null && !r.debit.trim() && !r.credit.trim()) uiIssues.push(`Linje ${n}: beløb mangler`);
+    if (acc?.currency_code) uiIssues.push(`Linje ${n}: konto ${acc.account_no} har fast valuta, og kernen kan endnu ikke bogføre på den (LIMIT.ACCOUNT_CURRENCY)`);
+    if (acc?.open_item_mode === "CONTROL") {
+      if (!(fields.partner_id || r.partner_id)) uiIssues.push(`Linje ${n}: partner mangler (kontrolkonto)`);
+      if (!r.due_date) uiIssues.push(`Linje ${n}: forfaldsdato mangler (kontrolkonto)`);
+    }
+    if (acc?.tax_code_rule === "FORBIDDEN" && r.tax_code_id) uiIssues.push(`Linje ${n}: kontoen tillader ikke momskode`);
+    if (!taxedAt(i) && (r.tax_amount.trim() || r.deductible_tax.trim())) uiIssues.push(`Linje ${n}: forventet og fradragsberettiget moms kræver en momset linje`);
+    for (const [f, v] of [["Forventet moms", r.tax_amount], ["Fradragsberettiget moms", r.deductible_tax]] as const)
+      if (v.trim() && !isDecimal(normAmount(v) ?? "")) uiIssues.push(`Linje ${n}: ${f} er ikke et gyldigt tal`);
   });
   const valid = lines.map((l) => l.amount_tc).filter((a) => isDecimal(a));
   const diff = valid.length ? sumDecimals(valid) : "0";
@@ -161,7 +200,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
     setOutcome(null);
     const id = await save();
     if (id) {
-      const o = await postBatch({ store, call }, id);
+      const o = await postBatch({ store, call }, id, { taxIsGenerated });
       setOutcome(o);
       onChanged();
       if (!batchId && o.kind !== "not_found") onSelect(id);
@@ -197,7 +236,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
 
       <div className="bar">
         <label>Type
-          <select value={fields.document_type} disabled={readOnly} onChange={(e) => patch({ document_type: e.target.value as DocumentType })}>
+          <select value={fields.document_type} disabled={readOnly} onChange={(e) => { const t = e.target.value as DocumentType; patch({ document_type: t, ...(NEEDS_PARTNER.has(t) ? {} : { partner_id: null }) }); }}>
             {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
           </select>
         </label>
@@ -223,31 +262,63 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
         <tbody>
           {rows.map((r) => {
             const acc = accountById.get(r.account_id);
-            const open = Boolean(acc && acc.open_item_mode && acc.open_item_mode !== "NONE");
+            const mode = acc?.open_item_mode ?? "NONE";
+            const idx = used.findIndex((u) => u.key === r.key);
+            const taxed = idx >= 0 && taxedAt(idx);
+            const n = detailCount(r);
             return (
-              <tr key={r.key}>
-                <td><AccountPicker accounts={accounts.data ?? []} loading={accounts.loading} text={r.accountText} disabled={readOnly} onChange={(text, id) => setRow(r.key, { accountText: text, account_id: id ?? "" })} /></td>
-                <td><input value={r.text} disabled={readOnly} onChange={(e) => setRow(r.key, { text: e.target.value })} aria-label="Linjetekst" /></td>
-                <td>{open && (
-                  <select value={r.partner_id || fields.partner_id || ""} disabled={readOnly} onChange={(e) => setRow(r.key, { partner_id: e.target.value })} aria-label="Partner">
-                    <option value="">Vælg</option>
-                    {partnerList.map((p) => <option key={p.partner_id} value={p.partner_id}>{p.partner_code}</option>)}
-                  </select>
-                )}</td>
-                <td>{open && <input type="date" value={r.due_date} disabled={readOnly} onChange={(e) => setRow(r.key, { due_date: e.target.value })} aria-label="Forfaldsdato" />}</td>
-                <td><input className="num" inputMode="decimal" value={r.debit} disabled={readOnly} onChange={(e) => setRow(r.key, { debit: e.target.value, credit: e.target.value ? "" : r.credit })} aria-label="Debet" /></td>
-                <td><input className="num" inputMode="decimal" value={r.credit} disabled={readOnly} onChange={(e) => setRow(r.key, { credit: e.target.value, debit: e.target.value ? "" : r.debit })} aria-label="Kredit" /></td>
-                <td>{!readOnly && rows.length > 2 && <button className="link" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>Fjern</button>}</td>
-              </tr>
+              <Fragment key={r.key}>
+                <tr>
+                  <td><AccountPicker accounts={accounts.data ?? []} loading={accounts.loading} text={r.accountText} disabled={readOnly} onChange={(text, id) => setRow(r.key, { accountText: text, account_id: id ?? "" })} /></td>
+                  <td><input value={r.text} disabled={readOnly} onChange={(e) => setRow(r.key, { text: e.target.value })} aria-label="Linjetekst" /></td>
+                  <td>{mode === "CONTROL" && (
+                    // a control account's open item belongs to the partner of the document, so the header partner decides when it is set
+                    <select value={fields.partner_id || r.partner_id} disabled={readOnly || Boolean(fields.partner_id)} onChange={(e) => setRow(r.key, { partner_id: e.target.value })} aria-label="Partner">
+                      <option value="">Vælg</option>
+                      {partnerList.map((p) => <option key={p.partner_id} value={p.partner_id}>{p.partner_code}</option>)}
+                    </select>
+                  )}</td>
+                  <td>{mode !== "NONE" && <input type="date" value={r.due_date} disabled={readOnly} onChange={(e) => setRow(r.key, { due_date: e.target.value })} aria-label="Forfaldsdato" />}</td>
+                  <td><input className="num" inputMode="decimal" value={r.debit} disabled={readOnly} onChange={(e) => setRow(r.key, { debit: e.target.value, credit: e.target.value ? "" : r.credit })} aria-label="Debet" /></td>
+                  <td><input className="num" inputMode="decimal" value={r.credit} disabled={readOnly} onChange={(e) => setRow(r.key, { credit: e.target.value, debit: e.target.value ? "" : r.debit })} aria-label="Kredit" /></td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <button className="link" aria-expanded={r.open} onClick={() => setRow(r.key, { open: !r.open })}>Moms og dimensioner{n ? ` (${n})` : ""}</button>
+                    {!readOnly && rows.length > 2 && <> <button className="link" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>Fjern</button></>}
+                  </td>
+                </tr>
+                {r.open && (
+                  <tr>
+                    <td colSpan={7}>
+                      <LineDetails
+                        row={r}
+                        disabled={readOnly}
+                        taxCodes={taxCodes}
+                        taxClasses={taxClasses}
+                        dimensionTypes={dimTypes}
+                        dimensionValues={dimValues}
+                        accountRule={acc?.tax_code_rule}
+                        taxed={taxed}
+                        onChange={(p) => setRow(r.key, p)}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>
       </table>
       {!readOnly && <p><button className="secondary" onClick={() => setRows((rs) => [...rs, emptyRow()])}>Tilføj linje</button></p>}
 
-      <p className={isZero(diff) && valid.length ? "balance ok" : "balance off"}>
-        {isZero(diff) ? (valid.length ? "Kladden balancerer." : "") : `Differens ${fmtAmount(diff)} ${fields.transaction_currency}`}
-      </p>
+      {taxIsGenerated ? (
+        <p className="muted">
+          Differens før moms: {fmtAmount(diff)} {fields.transaction_currency}. Kernen tilføjer momslinjer for de momsede linjer og kontrollerer, at hele bilaget balancerer.
+        </p>
+      ) : (
+        <p className={isZero(diff) && valid.length ? "balance ok" : "balance off"}>
+          {isZero(diff) ? (valid.length ? "Kladden balancerer." : "") : `Differens ${fmtAmount(diff)} ${fields.transaction_currency}`}
+        </p>
+      )}
       {!readOnly && (uiIssues.length > 0 || issues.length > 0) && (
         <div className="notice"><ul>{[...uiIssues, ...issues.filter((i) => i.code !== "UNBALANCED").map((i) => i.message)].map((m, i) => <li key={i}>{m}</li>)}</ul></div>
       )}
@@ -259,7 +330,10 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
           {batchId && <button className="link" disabled={busy} onClick={onDelete}>Slet kladde</button>}
         </div>
       )}
-      <p className="small muted">Skatte- og dimensionsfelter er ikke med i denne version. Kernen afviser bilag, hvor en konto kræver dem.</p>
+      <p className="small muted">
+        Partner og forfald vises for konti med åbne poster: en kontrolkonto (debitor eller kreditor) kræver begge, en åben-post-konto kun forfald.
+        Moms og dimensioner åbnes pr. linje.
+      </p>
     </div>
   );
 }

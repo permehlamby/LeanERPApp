@@ -49,10 +49,17 @@ export interface LocalIssue {
 }
 
 /**
+ * A line is taxed when it carries a tax code, or its account has tax_code_rule MANDATORY
+ * (the core's own test, TaxPlanner). The core generates the VAT lines for taxed lines.
+ */
+export const isTaxedLine = (l: Pick<JournalLine, "tax_code_id">, accountRule: string | undefined): boolean =>
+  Boolean(l.tax_code_id) || accountRule === "MANDATORY";
+
+/**
  * Local checks only: structure and balance. Everything else (periods, accounts, dimensions, tax, number series,
  * permissions) is the core's rule and is shown from its rejection on post. The HTTP contract has no dry-run.
  */
-export function checkLocally(batch: JournalBatch, lines: JournalLine[]): LocalIssue[] {
+export function checkLocally(batch: JournalBatch, lines: JournalLine[], opts: { taxIsGenerated?: boolean } = {}): LocalIssue[] {
   const issues: LocalIssue[] = [];
   const add = (field: string, code: string, message: string) => issues.push({ field, code, message });
 
@@ -76,7 +83,9 @@ export function checkLocally(batch: JournalBatch, lines: JournalLine[]): LocalIs
     }
   }
 
-  if (lines.every((l) => isDecimal(l.amount_tc)) && lines.length > 0) {
+  // When a line is taxed, the core adds the VAT lines itself (line type TAX), so the lines entered here
+  // do not sum to zero by design. The core then checks the balance of the whole document.
+  if (!opts.taxIsGenerated && lines.every((l) => isDecimal(l.amount_tc)) && lines.length > 0) {
     const sum = sumDecimals(lines.map((l) => l.amount_tc));
     if (!isZero(sum)) add("lines", "UNBALANCED", `Lines do not balance, difference ${sum}`);
   }

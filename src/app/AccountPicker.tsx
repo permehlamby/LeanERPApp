@@ -16,7 +16,8 @@ const labelOf = (a: Account) => `${a.account_no} ${a.name ?? ""}`.trim();
 /** A search box over the chart of accounts. Type part of the number or the name, then pick a suggestion. */
 export function AccountPicker({ accounts, loading, text, disabled, onChange }: Props) {
   const [open, setOpen] = useState(false);
-  const usable = useMemo(() => accounts.filter((a) => !a.posting_blocked), [accounts]);
+  // Blocked accounts and VAT accounts (tax lines only) cannot be posted to directly.
+  const usable = useMemo(() => accounts.filter((a) => !a.posting_blocked && !a.tax_account), [accounts]);
   const matches = useMemo(() => {
     const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
     const list = terms.length ? usable.filter((a) => terms.every((t) => labelOf(a).toLowerCase().includes(t))) : usable;

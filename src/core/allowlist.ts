@@ -17,6 +17,11 @@ export const READ_COMMANDS = [
   // Master data the screens need as context: which company, which fiscal years. Read only (read.config).
   "companies:list",
   "fiscal-years:list",
+  // Pickers for the journal lines: VAT codes and classes, dimension types and values. Read only (read.config).
+  "tax-codes:list",
+  "tax-classes:list",
+  "dimension-types:list",
+  "dimension-values:list",
 ] as const;
 
 export const POST_COMMANDS = ["journal-documents:post"] as const;
