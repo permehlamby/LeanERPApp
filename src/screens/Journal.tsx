@@ -138,7 +138,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
       dimensions: toLineDimensions(r.dims, dimTypes),
       tax_code_id: r.tax_code_id || null,
       tax_class_id: r.tax_class_id || null,
-      tax_date: r.tax_date || null,
+      // the tax point follows the posting date unless the line has its own (the core would otherwise take the document date)
+      tax_date: r.tax_date || (isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? fields.posting_date : null),
       origin_country: r.origin_country.trim() || null,
       destination_country: r.destination_country.trim() || null,
       tax_amount_tc: normAmount(r.tax_amount),
@@ -298,6 +299,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
                         dimensionValues={dimValues}
                         accountRule={acc?.tax_code_rule}
                         taxed={taxed}
+                        defaultTaxDate={fields.posting_date}
+                        partnerless={!fields.partner_id}
                         onChange={(p) => setRow(r.key, p)}
                       />
                     </td>

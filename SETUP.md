@@ -54,3 +54,10 @@ Kernens HTTP-API sender ingen CORS-headere, så browseren kalder `/core/...` på
 1. Log ind. Selskabsvælgeren skal vise selskaber (ellers: se tokenets claims, jf. `jwt.io`, for `tenant_id`, `permissions`, `app_code`).
 2. Kontoplan og saldobalance skal indlæse.
 3. Opret en balancerende kladde, bogfør, tjek bilaget under Posteringer, tryk Bogfør igen på en kladde med uvist udfald og tjek, at der ikke kommer to bilag.
+
+## Kontovedligehold (write.config)
+Kontoplanen kan oprettes og vedligeholdes i appen af brugere, hvis token har `write.config`.
+1. Kør `supabase/migrations/0004_account_maintenance.sql` på app-databasen (udvider kun tilladelseslisten med `write.config`).
+2. Giv tilladelsen til den enkelte bruger: `update public.app_user_access set permissions = permissions || array['write.config'] where user_id = '<bruger-id>';`
+3. Brugeren logger ud og ind igen, så tokenet får tilladelsen. Uden den er knapperne skjult, og kernen afviser kommandoerne.
+Kernen skal køre en version med `gl-accounts:create/update/deactivate/reactivate` (kernens arbejdskopi, endnu ikke committet).

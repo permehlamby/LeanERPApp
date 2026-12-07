@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { READ_COMMANDS, POST_COMMANDS } from "../src/core/allowlist";
+import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS } from "../src/core/allowlist";
+import { changedFields, permissionsOf } from "../src/core/writes";
 
 const spec = JSON.parse(readFileSync("contract/openapi.json", "utf8"));
 const walk = (d: string): string[] =>
@@ -12,7 +13,7 @@ const walk = (d: string): string[] =>
 
 describe("boundary to the core", () => {
   it("every allowed command exists in the contract", () => {
-    for (const c of [...READ_COMMANDS, ...POST_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
+    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
   });
 
   it("read commands need read.*; only journal-documents:post needs journal.post", () => {
@@ -37,5 +38,18 @@ describe("boundary to the core", () => {
       .filter((l) => !l.startsWith("#"))
       .join("\n");
     expect(live).not.toMatch(/DATABASE_URL|SERVICE_ROLE|postgres/i);
+  });
+});
+
+describe("account maintenance (the one write exception)", () => {
+  it("is exactly the four gl-accounts commands and they need write.config", () => {
+    expect([...ACCOUNT_WRITE_COMMANDS].sort()).toEqual(["gl-accounts:create", "gl-accounts:deactivate", "gl-accounts:reactivate", "gl-accounts:update"]);
+    for (const c of ACCOUNT_WRITE_COMMANDS) expect(spec.paths[`/v1/${c}`].post["x-permission"], c).toBe("write.config");
+  });
+  it("sends only changed fields and reads permissions from the token", () => {
+    expect(changedFields({ name: "A", tax_code_rule: "FORBIDDEN" }, { name: "A", tax_code_rule: "OPTIONAL" })).toEqual({ tax_code_rule: "OPTIONAL" });
+    const token = `x.${btoa(JSON.stringify({ permissions: ["read.config", "write.config"] }))}.y`;
+    expect(permissionsOf(token)).toEqual(["read.config", "write.config"]);
+    expect(permissionsOf("garbage")).toEqual([]);
   });
 });

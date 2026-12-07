@@ -11,6 +11,10 @@ interface Props {
   dimensionValues: DimensionValue[];
   accountRule: string | undefined; // MANDATORY, OPTIONAL, FORBIDDEN
   taxed: boolean;
+  /** The tax date used when the line has none of its own: the posting date of the document. */
+  defaultTaxDate: string;
+  /** No partner on the document: the core then needs origin and destination country on a taxed line. */
+  partnerless: boolean;
   onChange: (patch: Partial<Row>) => void;
 }
 
@@ -18,7 +22,7 @@ const nameOf = (x: { code?: string; type_code?: string; value_code?: string; des
   [x.code ?? x.type_code ?? x.value_code, x.description ?? x.name].filter(Boolean).join(" ");
 
 /** VAT and dimension fields of one journal line. Rules of the account are enforced by the core and shown from its answer. */
-export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionTypes, dimensionValues, accountRule, taxed, onChange }: Props) {
+export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionTypes, dimensionValues, accountRule, taxed, defaultTaxDate, partnerless, onChange }: Props) {
   const types = [...dimensionTypes].sort((a, b) => (a.kind === b.kind ? a.type_code.localeCompare(b.type_code) : a.kind === "STANDARD" ? -1 : 1));
   const forbidden = accountRule === "FORBIDDEN";
 
@@ -41,7 +45,9 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
               {taxClasses.map((t) => <option key={t.tax_class_id} value={t.tax_class_id}>{nameOf(t)}</option>)}
             </select>
           </label>
-          <label>Momsdato<input type="date" value={row.tax_date} disabled={disabled || forbidden} onChange={(e) => onChange({ tax_date: e.target.value })} /></label>
+          <label>Momsdato {row.tax_date ? "" : "(følger bogføringsdato)"}
+            <input type="date" value={row.tax_date || defaultTaxDate} disabled={disabled || forbidden} onChange={(e) => onChange({ tax_date: e.target.value })} />
+          </label>
         </div>
         <div className="bar" style={{ margin: "0.75rem 0 0" }}>
           <label>Oprindelsesland<input value={row.origin_country} maxLength={2} placeholder="DK" style={{ width: "5rem" }} disabled={disabled || forbidden} onChange={(e) => onChange({ origin_country: e.target.value.toUpperCase() })} /></label>
@@ -53,6 +59,9 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
             <input className="num" inputMode="decimal" value={row.deductible_tax} disabled={disabled || !taxed} onChange={(e) => onChange({ deductible_tax: e.target.value })} style={{ width: "8rem" }} />
           </label>
         </div>
+        {taxed && partnerless && (!row.origin_country.trim() || !row.destination_country.trim()) && (
+          <p className="small muted">Bilaget har ingen partner, så kernen kræver oprindelses- og bestemmelsesland på en momset linje.</p>
+        )}
         <p className="small muted">
           Kernen opretter selv momslinjerne for en momset linje. Forventet moms er valgfri, har samme fortegn som linjens beløb og kontrolleres mod kernens beregning.
           Fradragsberettiget moms bruges kun til momskoder med fradrag efter angivet beløb.
@@ -63,14 +72,17 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
         <h3>Dimensioner</h3>
         {!types.length && <p className="small muted">Ingen dimensioner er oprettet.</p>}
         <div className="bar" style={{ margin: 0 }}>
-          {types.map((t) => (
-            <label key={t.dimension_type_id}>{t.name ?? t.type_code}{t.kind === "FREE" ? " (fri)" : ""}
-              <select value={row.dims[t.dimension_type_id] ?? ""} disabled={disabled} onChange={(e) => onChange({ dims: { ...row.dims, [t.dimension_type_id]: e.target.value } })}>
-                <option value="">Ingen</option>
-                {dimensionValues.filter((v) => v.dimension_type_id === t.dimension_type_id).map((v) => <option key={v.dimension_value_id} value={v.dimension_value_id}>{nameOf(v)}</option>)}
-              </select>
-            </label>
-          ))}
+          {types.map((t) => {
+            const values = dimensionValues.filter((v) => v.dimension_type_id === t.dimension_type_id);
+            return (
+              <label key={t.dimension_type_id}>{t.name ?? t.type_code}{t.kind === "FREE" ? " (fri)" : ""}
+                <select value={row.dims[t.dimension_type_id] ?? ""} disabled={disabled || !values.length} onChange={(e) => onChange({ dims: { ...row.dims, [t.dimension_type_id]: e.target.value } })}>
+                  <option value="">{values.length ? "Ingen" : "Ingen værdier oprettet"}</option>
+                  {values.map((v) => <option key={v.dimension_value_id} value={v.dimension_value_id}>{nameOf(v)}</option>)}
+                </select>
+              </label>
+            );
+          })}
         </div>
         <p className="small muted">Kontoens regler for obligatoriske og forbudte dimensioner kontrolleres af kernen ved bogføring.</p>
       </div>

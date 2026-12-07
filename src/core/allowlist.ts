@@ -1,5 +1,5 @@
 // The only core commands this app may call. Everything else is refused before a request leaves the app.
-// READ = read.* permissions. POST = journal.post. Master data changes, reversals, clearings and administration are NOT here.
+// READ = read.* permissions. POST = journal.post. ACCOUNT_WRITE = gl-accounts maintenance (write.config). Other master data changes, reversals, clearings and administration are NOT here.
 export const READ_COMMANDS = [
   "gl-accounts:list",
   "gl-accounts:get",
@@ -26,9 +26,19 @@ export const READ_COMMANDS = [
 
 export const POST_COMMANDS = ["journal-documents:post"] as const;
 
+// Chart-of-accounts maintenance (write.config), a deliberate exception requested by the owner of the core: ONLY these four, ONLY for gl-accounts.
+// The user needs write.config in the token (see supabase/migrations/0004). Nothing else of write.config may be added.
+export const ACCOUNT_WRITE_COMMANDS = [
+  "gl-accounts:create",
+  "gl-accounts:update",
+  "gl-accounts:deactivate",
+  "gl-accounts:reactivate",
+] as const;
+
 export type ReadCommand = (typeof READ_COMMANDS)[number];
 export type PostCommand = (typeof POST_COMMANDS)[number];
-export type AllowedCommand = ReadCommand | PostCommand;
+export type AccountWriteCommand = (typeof ACCOUNT_WRITE_COMMANDS)[number];
+export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand;
 
-const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS]);
+const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS]);
 export const isAllowed = (c: string): c is AllowedCommand => ALL.has(c);

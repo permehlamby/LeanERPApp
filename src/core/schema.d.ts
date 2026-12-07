@@ -1568,6 +1568,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/gl-accounts:create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** gl-accounts:create */
+        post: operations["glAccountsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gl-accounts:deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** gl-accounts:deactivate */
+        post: operations["glAccountsDeactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gl-accounts:get": {
         parameters: {
             query?: never;
@@ -1596,6 +1630,40 @@ export interface paths {
         put?: never;
         /** gl-accounts:list */
         post: operations["glAccountsList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gl-accounts:reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** gl-accounts:reactivate */
+        post: operations["glAccountsReactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gl-accounts:update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** gl-accounts:update */
+        post: operations["glAccountsUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6208,6 +6276,14 @@ export interface components {
             ref_entity_type?: string | null;
             is_pii: boolean;
         };
+        CreateGlAccountRequest: {
+            /** Format: uuid */
+            company_id: string;
+            /** @description A set of named fields. The fields the command knows are typed by their kind (07, 11.1) */
+            fields: {
+                [key: string]: unknown;
+            };
+        };
         CreateIcInvoiceRequest: {
             /** Format: uuid */
             ic_transaction_id: string;
@@ -9405,6 +9481,16 @@ export interface components {
             allowed_values?: string[] | null;
             clear_allowed_values: boolean;
             is_pii?: boolean | null;
+        };
+        UpdateGlAccountRequest: {
+            /** Format: uuid */
+            account_id: string;
+            /** Format: int64 */
+            expected_version: number;
+            /** @description A set of named fields. The fields the command knows are typed by their kind (07, 11.1) */
+            fields: {
+                [key: string]: unknown;
+            };
         };
         UpdateInventoryMasterRequest: {
             /** Format: uuid */
@@ -20919,6 +21005,250 @@ export interface operations {
             };
         };
     };
+    glAccountsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description At most 100 characters. Scope: the tenant (06, 4) */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The caller's trace id, at most 100 characters. Generated if absent */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description The calling system, at most 50 characters. A tracing field only */
+                "X-Source-System"?: components["parameters"]["SourceSystem"];
+                /** @description If present it must equal the tenant of the token (AUTH.TENANT_MISMATCH) */
+                "X-Tenant-Id"?: components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGlAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description The command succeeded (06, 2.2). A replay of an earlier identical command has idempotent_replay true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "OK";
+                        idempotent_replay: boolean;
+                        /** Format: uuid */
+                        command_log_id: string | null;
+                        result: components["schemas"]["MasterResult"];
+                        warnings: components["schemas"]["Error"][];
+                    };
+                };
+            };
+            /** @description The envelope or the payload does not fit the contract (P0, P1) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token (AUTH.TOKEN_INVALID), or a token bound to a client certificate that the connection does not present (AUTH.CLIENT_CERTIFICATE_*) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A permission or the tenant is missing (AUTH.*) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command or something it names does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An idempotency key was reused for another request, or a retryable conflict (SYSTEM.CONFLICT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command refused the request: business rules (P2 to P6) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tenant is over its rate limit (API.RATE_LIMITED); the header Retry-After says how many seconds to wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command failed (SYSTEM.*) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The service is unavailable (SYSTEM.UNAVAILABLE) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    glAccountsDeactivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description At most 100 characters. Scope: the tenant (06, 4) */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The caller's trace id, at most 100 characters. Generated if absent */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description The calling system, at most 50 characters. A tracing field only */
+                "X-Source-System"?: components["parameters"]["SourceSystem"];
+                /** @description If present it must equal the tenant of the token (AUTH.TENANT_MISMATCH) */
+                "X-Tenant-Id"?: components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description The command succeeded (06, 2.2). A replay of an earlier identical command has idempotent_replay true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "OK";
+                        idempotent_replay: boolean;
+                        /** Format: uuid */
+                        command_log_id: string | null;
+                        result: components["schemas"]["MasterResult"];
+                        warnings: components["schemas"]["Error"][];
+                    };
+                };
+            };
+            /** @description The envelope or the payload does not fit the contract (P0, P1) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token (AUTH.TOKEN_INVALID), or a token bound to a client certificate that the connection does not present (AUTH.CLIENT_CERTIFICATE_*) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A permission or the tenant is missing (AUTH.*) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command or something it names does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An idempotency key was reused for another request, or a retryable conflict (SYSTEM.CONFLICT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command refused the request: business rules (P2 to P6) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tenant is over its rate limit (API.RATE_LIMITED); the header Retry-After says how many seconds to wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command failed (SYSTEM.*) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The service is unavailable (SYSTEM.UNAVAILABLE) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     glAccountsGet: {
         parameters: {
             query?: never;
@@ -21076,6 +21406,250 @@ export interface operations {
                         /** Format: uuid */
                         command_log_id: string | null;
                         result: components["schemas"]["MasterRowList"];
+                        warnings: components["schemas"]["Error"][];
+                    };
+                };
+            };
+            /** @description The envelope or the payload does not fit the contract (P0, P1) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token (AUTH.TOKEN_INVALID), or a token bound to a client certificate that the connection does not present (AUTH.CLIENT_CERTIFICATE_*) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A permission or the tenant is missing (AUTH.*) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command or something it names does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An idempotency key was reused for another request, or a retryable conflict (SYSTEM.CONFLICT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command refused the request: business rules (P2 to P6) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tenant is over its rate limit (API.RATE_LIMITED); the header Retry-After says how many seconds to wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command failed (SYSTEM.*) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The service is unavailable (SYSTEM.UNAVAILABLE) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    glAccountsReactivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description At most 100 characters. Scope: the tenant (06, 4) */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The caller's trace id, at most 100 characters. Generated if absent */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description The calling system, at most 50 characters. A tracing field only */
+                "X-Source-System"?: components["parameters"]["SourceSystem"];
+                /** @description If present it must equal the tenant of the token (AUTH.TENANT_MISMATCH) */
+                "X-Tenant-Id"?: components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description The command succeeded (06, 2.2). A replay of an earlier identical command has idempotent_replay true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "OK";
+                        idempotent_replay: boolean;
+                        /** Format: uuid */
+                        command_log_id: string | null;
+                        result: components["schemas"]["MasterResult"];
+                        warnings: components["schemas"]["Error"][];
+                    };
+                };
+            };
+            /** @description The envelope or the payload does not fit the contract (P0, P1) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token (AUTH.TOKEN_INVALID), or a token bound to a client certificate that the connection does not present (AUTH.CLIENT_CERTIFICATE_*) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A permission or the tenant is missing (AUTH.*) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command or something it names does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An idempotency key was reused for another request, or a retryable conflict (SYSTEM.CONFLICT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command refused the request: business rules (P2 to P6) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The tenant is over its rate limit (API.RATE_LIMITED); the header Retry-After says how many seconds to wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The command failed (SYSTEM.*) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The service is unavailable (SYSTEM.UNAVAILABLE) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    glAccountsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description At most 100 characters. Scope: the tenant (06, 4) */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The caller's trace id, at most 100 characters. Generated if absent */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description The calling system, at most 50 characters. A tracing field only */
+                "X-Source-System"?: components["parameters"]["SourceSystem"];
+                /** @description If present it must equal the tenant of the token (AUTH.TENANT_MISMATCH) */
+                "X-Tenant-Id"?: components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGlAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description The command succeeded (06, 2.2). A replay of an earlier identical command has idempotent_replay true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "OK";
+                        idempotent_replay: boolean;
+                        /** Format: uuid */
+                        command_log_id: string | null;
+                        result: components["schemas"]["MasterResult"];
                         warnings: components["schemas"]["Error"][];
                     };
                 };
