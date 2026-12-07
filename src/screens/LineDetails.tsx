@@ -15,6 +15,10 @@ interface Props {
   defaultTaxDate: string;
   /** No partner on the document: the core then needs origin and destination country on a taxed line. */
   partnerless: boolean;
+  /** The company's country: used for origin and destination of a taxed line without a partner when the fields are left empty. */
+  defaultCountry?: string;
+  /** The core finds the VAT code by its rules only on AR and AP documents; elsewhere the line must name it. */
+  autoTaxCode?: boolean;
   onChange: (patch: Partial<Row>) => void;
 }
 
@@ -22,7 +26,7 @@ const nameOf = (x: { code?: string; type_code?: string; value_code?: string; des
   [x.code ?? x.type_code ?? x.value_code, x.description ?? x.name].filter(Boolean).join(" ");
 
 /** VAT and dimension fields of one journal line. Rules of the account are enforced by the core and shown from its answer. */
-export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionTypes, dimensionValues, accountRule, taxed, defaultTaxDate, partnerless, onChange }: Props) {
+export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionTypes, dimensionValues, accountRule, taxed, defaultTaxDate, partnerless, defaultCountry, autoTaxCode = true, onChange }: Props) {
   const types = [...dimensionTypes].sort((a, b) => (a.kind === b.kind ? a.type_code.localeCompare(b.type_code) : a.kind === "STANDARD" ? -1 : 1));
   const forbidden = accountRule === "FORBIDDEN";
 
@@ -31,11 +35,11 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
       <div>
         <h3>Moms</h3>
         {forbidden && <p className="small muted">Kontoen tillader ikke moms.</p>}
-        {accountRule === "MANDATORY" && <p className="small muted">Kontoen kræver moms. Er momskoden tom, vælger kernen den efter reglerne.</p>}
+        {accountRule === "MANDATORY" && <p className="small muted">Kontoen kræver moms.{autoTaxCode ? " Er momskoden tom, vælger kernen den efter reglerne." : " På finansbilag skal du vælge momskoden selv."}</p>}
         <div className="bar" style={{ margin: 0 }}>
           <label>Momskode
             <select value={row.tax_code_id} disabled={disabled || forbidden} onChange={(e) => onChange({ tax_code_id: e.target.value })}>
-              <option value="">{accountRule === "MANDATORY" ? "Automatisk efter regler" : "Ingen moms"}</option>
+              <option value="">{accountRule === "MANDATORY" ? (autoTaxCode ? "Automatisk efter regler" : "Vælg momskode") : "Ingen moms"}</option>
               {taxCodes.map((t) => <option key={t.tax_code_id} value={t.tax_code_id}>{nameOf(t)}</option>)}
             </select>
           </label>
@@ -50,8 +54,8 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
           </label>
         </div>
         <div className="bar" style={{ margin: "0.75rem 0 0" }}>
-          <label>Oprindelsesland<input value={row.origin_country} maxLength={2} placeholder="DK" style={{ width: "5rem" }} disabled={disabled || forbidden} onChange={(e) => onChange({ origin_country: e.target.value.toUpperCase() })} /></label>
-          <label>Bestemmelsesland<input value={row.destination_country} maxLength={2} placeholder="DK" style={{ width: "5rem" }} disabled={disabled || forbidden} onChange={(e) => onChange({ destination_country: e.target.value.toUpperCase() })} /></label>
+          <label>Oprindelsesland<input value={row.origin_country} maxLength={2} placeholder={defaultCountry || ""} style={{ width: "5rem" }} disabled={disabled || forbidden} onChange={(e) => onChange({ origin_country: e.target.value.toUpperCase() })} /></label>
+          <label>Bestemmelsesland<input value={row.destination_country} maxLength={2} placeholder={defaultCountry || ""} style={{ width: "5rem" }} disabled={disabled || forbidden} onChange={(e) => onChange({ destination_country: e.target.value.toUpperCase() })} /></label>
           <label>Forventet moms
             <input className="num" inputMode="decimal" value={row.tax_amount} disabled={disabled || !taxed} onChange={(e) => onChange({ tax_amount: e.target.value })} style={{ width: "8rem" }} />
           </label>
@@ -59,8 +63,8 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
             <input className="num" inputMode="decimal" value={row.deductible_tax} disabled={disabled || !taxed} onChange={(e) => onChange({ deductible_tax: e.target.value })} style={{ width: "8rem" }} />
           </label>
         </div>
-        {taxed && partnerless && (!row.origin_country.trim() || !row.destination_country.trim()) && (
-          <p className="small muted">Bilaget har ingen partner, så kernen kræver oprindelses- og bestemmelsesland på en momset linje.</p>
+        {taxed && partnerless && (!defaultCountry && (!row.origin_country.trim() || !row.destination_country.trim())) && (
+          <p className="small muted">Bilaget har ingen partner, så kernen kræver oprindelses- og bestemmelsesland på en momset linje. Er felterne tomme, bruges selskabets land.</p>
         )}
         <p className="small muted">
           Kernen opretter selv momslinjerne for en momset linje. Forventet moms er valgfri, har samme fortegn som linjens beløb og kontrolleres mod kernens beregning.

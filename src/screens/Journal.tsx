@@ -22,6 +22,7 @@ const TYPE_LABEL: Record<DocumentType, string> = {
   AR_CREDIT: "Kundekreditnota",
   PAYMENT: "Betaling",
 };
+const AUTO_TAX = new Set<string>(["AR_INVOICE", "AR_CREDIT", "AP_INVOICE", "AP_CREDIT"]);
 const NEEDS_PARTNER = new Set<DocumentType>(["AP_INVOICE", "AP_CREDIT", "AR_INVOICE", "AR_CREDIT"]);
 
 export function Journal() {
@@ -140,8 +141,9 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
       tax_class_id: r.tax_class_id || null,
       // the tax point follows the posting date unless the line has its own (the core would otherwise take the document date)
       tax_date: r.tax_date || (isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? fields.posting_date : null),
-      origin_country: r.origin_country.trim() || null,
-      destination_country: r.destination_country.trim() || null,
+      // a taxed line without a partner needs both countries (TAX.ORIGIN_DESTINATION_REQUIRED): the company's own country unless the line says otherwise
+      origin_country: r.origin_country.trim() || (!fields.partner_id && !r.partner_id && isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? company.country_code ?? null : null),
+      destination_country: r.destination_country.trim() || (!fields.partner_id && !r.partner_id && isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? company.country_code ?? null : null),
       tax_amount_tc: normAmount(r.tax_amount),
       deductible_tax_amount_tc: normAmount(r.deductible_tax),
     };
@@ -165,6 +167,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
       if (!r.due_date) uiIssues.push(`Linje ${n}: forfaldsdato mangler (kontrolkonto)`);
     }
     if (acc?.tax_code_rule === "FORBIDDEN" && r.tax_code_id) uiIssues.push(`Linje ${n}: kontoen tillader ikke momskode`);
+    // only AR and AP documents let the core choose the VAT code by its rules (transaction type SALES or PURCHASE); on a journal document the line must name the code
+    if (acc?.tax_code_rule === "MANDATORY" && !r.tax_code_id && !AUTO_TAX.has(fields.document_type)) uiIssues.push(`Linje ${n}: vælg momskode (kernen kan kun finde momskoden selv på debitor- og kreditorbilag)`);
     if (!taxedAt(i) && (r.tax_amount.trim() || r.deductible_tax.trim())) uiIssues.push(`Linje ${n}: forventet og fradragsberettiget moms kræver en momset linje`);
     for (const [f, v] of [["Forventet moms", r.tax_amount], ["Fradragsberettiget moms", r.deductible_tax]] as const)
       if (v.trim() && !isDecimal(normAmount(v) ?? "")) uiIssues.push(`Linje ${n}: ${f} er ikke et gyldigt tal`);
@@ -301,6 +305,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
                         taxed={taxed}
                         defaultTaxDate={fields.posting_date}
                         partnerless={!fields.partner_id}
+                        defaultCountry={company.country_code}
+                        autoTaxCode={AUTO_TAX.has(fields.document_type)}
                         onChange={(p) => setRow(r.key, p)}
                       />
                     </td>

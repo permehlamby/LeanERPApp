@@ -5,6 +5,7 @@ export interface Company {
   company_code: string;
   legal_name: string;
   local_currency: string;
+  country_code?: string;
   status?: string;
 }
 export interface Account {
