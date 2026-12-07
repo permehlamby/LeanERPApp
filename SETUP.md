@@ -1,0 +1,56 @@
+# Opsætning: finance-ui mod kernen
+
+Rækkefølge. Intet her ændrer kernens kode eller database.
+
+## 1. Appens eget Supabase-projekt
+1. Opret et NYT Supabase-projekt (ikke kernens). Notér Project URL og anon key.
+2. Kør migrationerne med scriptet. Adgangskoden står kun i din egen terminal (Project Settings, Database, Connection string, Session pooler):
+   ```
+   $env:DATABASE_URL = "postgresql://postgres.<ref>:<adgangskode>@aws-0-eu-west-1.pooler.supabase.com:5432/postgres"
+   npm run migrate            # viser målet og stopper
+   npm run migrate -- --yes   # kører 0001 og 0002, hver i egen transaktion
+   ```
+   Alternativ: indsæt filerne i SQL Editor i rækkefølge.
+3. Slå hook til: Authentication, Hooks, Custom Access Token, vælg `public.custom_access_token_hook`.
+4. Authentication, Providers: slå selvregistrering fra (Allow new users to sign up: off). Brugere inviteres af en administrator.
+5. JWT Signing Keys: brug asymmetriske nøgler (så kernen kan validere via JWKS). Se afsnit 4 om det.
+
+## 2. Giv en bruger adgang (administrator)
+Opret brugeren under Authentication, Users. Giv brugeren adgang i SQL Editor (kører som administrator):
+
+```sql
+insert into public.app_user_access (user_id, tenant_id, permissions, note)
+values ('<user uuid>', '<kernens tenant uuid>', array['read.config','read.ledger'], 'Kun læsning');
+-- kan bogføre:
+-- array['read.config','read.ledger','journal.post']
+```
+Tabellen afviser alle andre rettigheder (check constraint). Brugere uden række får login, men ingen rettigheder i kernen.
+Ændringer i rettigheder gælder fra brugerens næste token (log ud og ind, eller vent på udløb).
+
+## 3. Registrér appen i kernen
+En administrator med `apps.manage` kalder (appen selv har ikke den ret):
+
+```
+POST /v1/apps:register
+{ "app_code": "finance-ui", "name": "Finance UI", "company_scope": null }
+```
+`company_scope`: liste af selskabs-id'er, hvis appen kun skal se bestemte selskaber. Kernens docs siger, at det begrænser events og extension-skrivning; jeg har ikke fundet, at det begrænser læsning eller bogføring.
+
+## 4. Kernen skal stole på Supabase som udsteder
+Kernen konfigureres (driftsindstilling, ikke kodeændring):
+- `Auth:Authority` = `https://<projekt-ref>.supabase.co/auth/v1`
+- `Auth:Audience` = `authenticated` (Supabase-tokens bærer det som `aud`; kernens standard er `financecore-api`)
+
+Ikke verificeret: at kernens JwtBearer kan finde nøgler via `Authority` for Supabase. Det kræver en OIDC-discovery eller JWKS på den adresse. Hvis det fejler med `AUTH.TOKEN_INVALID`, er det første sted at kigge.
+
+## 5. Kør appen
+```
+copy .env.example .env     # udfyld VITE_APP_SUPABASE_URL og VITE_APP_SUPABASE_ANON_KEY
+npx vite                   # CORE_PROXY_TARGET peger på kernen (standard http://localhost:5000)
+```
+Kernens HTTP-API sender ingen CORS-headere, så browseren kalder `/core/...` på appens egen adresse, og dev-serveren (`vite.config.ts`) videresender. I produktion: server appen og en reverse proxy for `/core` på samme adresse (eller giv kernen CORS, som er en beslutning for kernens ejer).
+
+## 6. Røgtest
+1. Log ind. Selskabsvælgeren skal vise selskaber (ellers: se tokenets claims, jf. `jwt.io`, for `tenant_id`, `permissions`, `app_code`).
+2. Kontoplan og saldobalance skal indlæse.
+3. Opret en balancerende kladde, bogfør, tjek bilaget under Posteringer, tryk Bogfør igen på en kladde med uvist udfald og tjek, at der ikke kommer to bilag.

@@ -1,0 +1,36 @@
+# finance-ui
+
+Finance app on top of the LeanCoreERP core: chart of accounts, postings, AP/AR, and a journal (kassekladde) that posts to the core.
+
+## The core is a black box (hard rules)
+- Talk to the core ONLY over HTTP, as described in `contract/openapi.json` (POST /v1/{resource}:{verb}).
+- NEVER read or write the core database. No SQL against it, no migrations for it, no core DB URL, service key or anon key anywhere (code, .env, tests).
+- NEVER import code from, or reference paths in, the core repo (C:\Dev\finance-core). Do not open that folder.
+- Only commands in `src/core/allowlist.ts` may be called. Adding one is a deliberate, reviewed change: it must exist in the contract and its `x-permission` must be `read.*` (or `journal.post` for the single post command). `tests/boundary.test.ts` enforces this.
+- Never add: journal.reverse, journal.change, clearing.*, post.soft_closed, write.config, apps.manage, or any :create/:update/:deactivate command.
+- If the core lacks something the app needs, STOP and write it down as a request for the core. Do not work around it.
+
+## The app's own data
+- Own Supabase project (not the core's): Auth, `journal_batch`, `journal_line`. The core is the source of truth for accounts, partners, documents and balances. Cache nothing that can be re-read.
+- The core has no drafts (ADR-013). A journal batch lives here until it is posted as ONE complete, balanced `journal-documents:post`; then store the returned document number and lock the batch.
+- Posting runs as the signed-in user: their Supabase Auth JWT is the bearer token to the core, so the core audits the person. The app is responsible that the identity in the token is correct.
+- Every post uses a stable Idempotency-Key stored on the batch (max 100 chars) so double clicks and retries never double-post.
+- Amounts are decimal strings, never JS floats.
+
+## Journal model (built)
+- `supabase/migrations/0001_journal.sql`: `journal_batch` and `journal_line` with owner-only RLS. Posted batches are read-only (trigger). Every edit bumps `content_version`.
+- `src/journal/journal.ts`: `checkLocally` (structure and balance only), `toPostRequest`, `idempotencyKey` (= `finance-ui:<batch id>:<content_version>`). `src/journal/decimal.ts`: exact decimal sums.
+- Read `numeric` columns as text (cast `amount_tc::text`) so precision survives the round trip.
+- Post flow: check locally, then `journal-documents:post` with the user's token and `idempotencyKey(batch)`. On OK: set status POSTED with `posted_document_id`, `posted_document_number`, `posted_at`. On rejection: store the problem in `last_rejection`, leave the batch OPEN.
+- Flow built: `src/journal/post.ts` (`postBatch`, outcomes: posted, posted_unrecorded, invalid, rejected, denied, unknown, not_found, already_posted), `src/journal/supabase-store.ts` (store on the app's own Supabase, untested against a real database), `src/core/reads.ts` (typed reads). Unknown outcomes (5xx, 429, network) leave the batch OPEN; retrying with the same key is safe. Never mark POSTED without a core OK.
+- UI built (Vite + React, Danish, Implement look): `src/app` (login, shell, company context, hooks), `src/screens` (ChartOfAccounts, Postings, ArAp, TrialBalance, Journal). Run with `npx vite` and a `.env` from `.env.example`; `npm run build` for dist. Screens use only `reads` and `postBatch`; they never call the client with other commands.
+- The allowlist also holds `companies:list` and `fiscal-years:list` (read.config) for company and year pickers. Their request filters (`filter: {company_id}`) and the master row fields in `src/app/types.ts` are read from the core spec, not verified against a running core.
+- Journal lines support account, text, debit/credit, and partner + due date for open-item accounts. Tax codes and dimensions are not in the editor yet.
+- Setup: see `SETUP.md`. Token claims (`tenant_id`, `permissions`, `app_code`) come from `supabase/migrations/0002_core_claims.sql` (custom access token hook, table `app_user_access`, constrained to `read.config`, `read.ledger`, `journal.post`). Browser calls go to `/core` and are forwarded by the Vite dev proxy because the core sends no CORS headers. Do not "fix" that by changing the core.
+- Batches are private to their owner. Sharing between users is not built.
+
+## Updating the contract
+Copy `api/openapi.json` from the core deliberately, note the core commit in `contract/CORE_COMMIT.txt`, run `npm run gen:types` and `npm test`. Never edit the contract by hand.
+
+## Known gap
+The HTTP contract does not expose VALIDATE mode (core spec 06, section 6), so the app cannot dry-run a post. It does local checks only (balance, required fields) and shows the core's rejection on post. Raise it as a core request if dry-run is needed.

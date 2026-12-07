@@ -1,0 +1,6 @@
+# Only the setting this app depends on. Everything else keeps the Supabase CLI defaults.
+# For a hosted project, enable the same hook in the dashboard: Authentication, Hooks, Custom Access Token,
+# pick the Postgres function public.custom_access_token_hook (see SETUP.md).
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"

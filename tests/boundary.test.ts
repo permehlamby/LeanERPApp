@@ -1,0 +1,41 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { READ_COMMANDS, POST_COMMANDS } from "../src/core/allowlist";
+
+const spec = JSON.parse(readFileSync("contract/openapi.json", "utf8"));
+const walk = (d: string): string[] =>
+  readdirSync(d).flatMap((n) => {
+    const p = join(d, n);
+    return statSync(p).isDirectory() ? (n === "node_modules" ? [] : walk(p)) : [p];
+  });
+
+describe("boundary to the core", () => {
+  it("every allowed command exists in the contract", () => {
+    for (const c of [...READ_COMMANDS, ...POST_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
+  });
+
+  it("read commands need read.*; only journal-documents:post needs journal.post", () => {
+    for (const c of READ_COMMANDS) expect(spec.paths[`/v1/${c}`].post["x-permission"], c).toMatch(/^read\./);
+    for (const c of POST_COMMANDS) expect(spec.paths[`/v1/${c}`].post["x-permission"], c).toBe("journal.post");
+  });
+
+  it("source has no database client or reference to the core repo", () => {
+    const files = walk("src").filter(
+      (f) => /\.(ts|tsx)$/.test(f) && !f.endsWith("schema.d.ts") && !f.endsWith("allowlist.ts"),
+    );
+    const banned = [/from ["']pg["']/, /postgres(ql)?:\/\//i, /SERVICE_ROLE/i, /CORE_DB/i, /finance-core/i];
+    for (const f of files) {
+      const t = readFileSync(f, "utf8");
+      for (const b of banned) expect(t, `${f} matches ${b}`).not.toMatch(b);
+    }
+  });
+
+  it(".env.example holds no core database credentials", () => {
+    const live = readFileSync(".env.example", "utf8")
+      .split("\n")
+      .filter((l) => !l.startsWith("#"))
+      .join("\n");
+    expect(live).not.toMatch(/DATABASE_URL|SERVICE_ROLE|postgres/i);
+  });
+});
