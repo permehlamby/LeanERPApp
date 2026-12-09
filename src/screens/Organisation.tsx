@@ -5,7 +5,7 @@ import { useServices } from "../app/services";
 import type { Company, CompanyGroup, DimensionType, DimensionValue, GroupMembership } from "../app/types";
 import { Empty, Loading, Problem } from "../app/ui";
 import { requireVersion, rowOf, versionOf } from "../app/version";
-import { diffOf, type Readiness, type CompanyCreateFields, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
+import { diffOf, type CopySetupResult, type Readiness, type CompanyCreateFields, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
 
 const PARTS = [
   ["groups", "Firmakodegrupper"],
@@ -24,6 +24,7 @@ export function Organisation() {
   const canMaster = perms.includes("write.master");
   const canActivate = perms.includes("company.activate");
   const canPeriods = perms.includes("period.admin");
+  const canCopy = perms.includes("company.copy_setup");
   return (
     <section>
       <h1>Organisation</h1>
@@ -33,7 +34,7 @@ export function Organisation() {
         {PARTS.map(([k, label]) => <button key={k} aria-current={part === k} onClick={() => setPart(k)}>{label}</button>)}
       </nav>
       {part === "groups" && <Groups canWrite={canConfig} />}
-      {part === "companies" && <Companies canWrite={canConfig} canActivate={canActivate} canPeriods={canPeriods} />}
+      {part === "companies" && <Companies canWrite={canConfig} canActivate={canActivate} canPeriods={canPeriods} canCopy={canCopy} />}
       {part === "profit" && <Centres role="PROFIT_CENTER" title="Profitcenter" plural="profitcentre" canWrite={canMaster} />}
       {part === "cost" && <Centres role="COST_CENTER" title="Kostcenter" plural="kostcentre" canWrite={canMaster} />}
     </section>
@@ -190,7 +191,7 @@ function GroupForm({ group, onSave, onStatus, onCancel }: {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Companies (company codes)
 // ---------------------------------------------------------------------------------------------------------------------------------
-function Companies({ canWrite, canActivate, canPeriods }: { canWrite: boolean; canActivate: boolean; canPeriods: boolean }) {
+function Companies({ canWrite, canActivate, canPeriods, canCopy }: { canWrite: boolean; canActivate: boolean; canPeriods: boolean; canCopy: boolean }) {
   const { reads, organisationWrites: w } = useServices();
   const companies = useAsync(() => reads.allCompanies(), [reads]);
   const groups = useAsync(() => reads.allCompanyGroups(true), [reads]);
@@ -253,6 +254,9 @@ function Companies({ canWrite, canActivate, canPeriods }: { canWrite: boolean; c
           }}
         />
       )}
+      {editing && editing.status === "DRAFT" && (
+        <CopySetup key={"c" + editing.company_id} target={editing} sources={rows.filter((c) => c.company_id !== editing.company_id)} canCopy={canCopy} onDone={refresh} />
+      )}
       {editing && <FiscalYears key={"y" + editing.company_id} company={editing} canOpen={canPeriods} />}
       {editing && editing.status === "DRAFT" && (
         <ActivateCompany
@@ -292,6 +296,83 @@ function Companies({ canWrite, canActivate, canPeriods }: { canWrite: boolean; c
         </table>
       )}
     </>
+  );
+}
+
+const ACTION_TEXT: Record<string, string> = { CREATED: "Oprettet", WOULD_CREATE: "Ville blive oprettet", SKIPPED_EXISTS: "Findes allerede", NOT_COPIED: "Kopieres ikke" };
+
+/**
+ * Copies the basic set-up (chart, number series, company setting, retention, order setting, account determination, roles, VAT registration, keys, tax codes,
+ * determination rules) from another company to this DRAFT company. A dry run lists what would be created; the copy itself is enabled only for the inputs that
+ * were previewed. It never changes what the target already has.
+ */
+function CopySetup({ target, sources, canCopy, onDone }: { target: Company; sources: Company[]; canCopy: boolean; onDone: () => void }) {
+  const { organisationWrites: w } = useServices();
+  const { f, set, busy, error, act } = useForm({ source: "", start: `${new Date().getFullYear()}-01-01`, vat_id: "", filing: "", ec: "", correction: "" });
+  const [result, setResult] = useState<CopySetupResult | null>(null);
+  const [previewOf, setPreviewOf] = useState("");
+  const dryKey = useRef(crypto.randomUUID());
+  const runKey = useRef(crypto.randomUUID());
+  const sig = JSON.stringify(f);
+  const same = sources.filter((c) => !c.country_code || !target.country_code || c.country_code === target.country_code);
+  const body = (dry: boolean) => ({
+    source_company_id: f.source, target_company_id: target.company_id, first_fiscal_year_start: f.start, dry_run: dry,
+    ...(f.vat_id.trim() ? { vat_id: f.vat_id.trim() } : {}), ...(f.filing ? { filing_frequency: f.filing } : {}),
+    ...(f.ec ? { ec_list_frequency: f.ec } : {}), ...(f.correction ? { correction_method: f.correction } : {}),
+  });
+  const update = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { set(k, v); dryKey.current = crypto.randomUUID(); runKey.current = crypto.randomUUID(); setPreviewOf(""); };
+  const preview = () => act(async () => { setResult(await w.copySetup(body(true), dryKey.current)); setPreviewOf(sig); });
+  const copy = () => act(async () => { const r = await w.copySetup(body(false), runKey.current); setResult(r); setPreviewOf(""); onDone(); });
+  const groups = useMemo(() => {
+    const m = new Map<string, Record<string, number>>();
+    for (const i of result?.items ?? []) { const g = m.get(i.entity_type) ?? {}; g[i.action] = (g[i.action] ?? 0) + 1; m.set(i.entity_type, g); }
+    return [...m.entries()];
+  }, [result]);
+  return (
+    <FormShell
+      title={`Kopiér opsætning til firmakode ${target.company_code}`}
+      error={error}
+      onSubmit={() => void copy()}
+      actions={<>
+        <button type="button" onClick={() => void preview()} disabled={busy || !f.source || !canCopy}>Forhåndsvis</button>
+        <button type="submit" disabled={busy || !canCopy || !f.source || previewOf !== sig || result?.dry_run !== true}>Kopiér opsætning</button>
+      </>}
+    >
+      <p className="small muted">Kopierer kontoplan, nummerserier, firmaindstilling, opbevaring, ordreindstilling, kontobestemmelse, kontoroller og moms (registrering, fradragsnøgler, momskoder, regler) fra en anden firmakode i samme land. Findes noget allerede, bliver det ikke ændret. Satser for delvis fradrag, dimensioner, bankkonti og partnere kopieres ikke.</p>
+      {!canCopy && <p className="small muted">Du har ikke tilladelsen company.copy_setup.</p>}
+      <div className="bar">
+        <label>Kopiér fra
+          <select value={f.source} onChange={(e) => update("source", e.target.value)}>
+            <option value="">Vælg firmakode</option>
+            {same.map((c) => <option key={c.company_id} value={c.company_id}>{c.company_code} {c.legal_name}</option>)}
+          </select>
+        </label>
+        <label>Gælder fra (første regnskabsår)<input type="date" value={f.start} onChange={(e) => update("start", e.target.value)} required /></label>
+        <label>Momsnummer (CVR) for {target.company_code}<input value={f.vat_id} maxLength={30} placeholder="Kræves, hvis kilden har moms" onChange={(e) => update("vat_id", e.target.value)} /></label>
+        <label>Momsperiode
+          <select value={f.filing} onChange={(e) => update("filing", e.target.value)}>
+            <option value="">Som kilden</option><option value="MONTHLY">Måned</option><option value="QUARTERLY">Kvartal</option><option value="HALF_YEARLY">Halvår</option>
+          </select>
+        </label>
+      </div>
+      {result && (
+        <div className="notice">
+          <strong>{result.dry_run ? "Forhåndsvisning" : "Kopieret"}: {result.created} {result.dry_run ? "ville blive oprettet" : "oprettet"}, {result.skipped} fandtes allerede.</strong>
+          <table>
+            <thead><tr><th>Type</th><th>Handling</th></tr></thead>
+            <tbody>
+              {groups.map(([type, g]) => (
+                <tr key={type}><td>{type}</td><td>{Object.entries(g).map(([a, n]) => `${n} ${ACTION_TEXT[a] ?? a}`).join(", ")}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          {result.items.filter((i) => i.action === "NOT_COPIED").length > 0 && (
+            <ul className="small">{result.items.filter((i) => i.action === "NOT_COPIED").map((i, k) => <li key={k}>{i.entity_type} {i.key !== "all" ? i.key : ""}: {i.detail}</li>)}</ul>
+          )}
+          {!result.dry_run && <p className="small">Åbn derefter et regnskabsår og aktivér firmakoden.</p>}
+        </div>
+      )}
+    </FormShell>
   );
 }
 

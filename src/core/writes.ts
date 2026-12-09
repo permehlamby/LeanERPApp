@@ -35,6 +35,29 @@ export interface OpenedYear {
   end_date: string;
   periods: { period_no: number; period_type: string; start_date: string; end_date: string }[];
 }
+export interface CopyItem {
+  entity_type: string;
+  key: string;
+  action: "CREATED" | "WOULD_CREATE" | "SKIPPED_EXISTS" | "NOT_COPIED";
+  detail?: string | null;
+}
+export interface CopySetupRequest {
+  source_company_id: string;
+  target_company_id: string;
+  first_fiscal_year_start: string;
+  vat_id?: string | null;
+  filing_frequency?: string | null;
+  ec_list_frequency?: string | null;
+  correction_method?: string | null;
+  dry_run: boolean;
+}
+export interface CopySetupResult {
+  dry_run: boolean;
+  items: CopyItem[];
+  created: number;
+  skipped: number;
+  copy_id?: string | null;
+}
 export interface Activated {
   company_id: string;
   status: string;
@@ -128,6 +151,8 @@ export function createOrganisationWrites(call: CoreCall) {
     deactivateGroup: status("company-groups:deactivate"),
     reactivateGroup: status("company-groups:reactivate"),
     checkReadiness: async (companyId: string) => (await call<Envelope<Readiness>>("companies:check-readiness", { company_id: companyId })).result,
+    /** Copies the basic set-up of one company to a DRAFT company. With dry_run nothing is written and the result lists what would be created. */
+    copySetup: async (req: CopySetupRequest, key: string) => (await call<Envelope<CopySetupResult>>("companies:copy-setup", req, key)).result,
     activateCompany: async (companyId: string, key: string) => (await call<Envelope<Activated>>("companies:activate", { company_id: companyId }, key)).result,
     openFiscalYear: async (companyId: string, fiscalYear: number, startDate: string | null, key: string) =>
       (await call<Envelope<OpenedYear>>("fiscal-years:open", { company_id: companyId, fiscal_year: fiscalYear, start_date: startDate }, key)).result,

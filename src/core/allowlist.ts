@@ -54,6 +54,7 @@ export const ORGANISATION_WRITE_COMMANDS = [
   "companies:update",
   "group-memberships:assign",
   "companies:activate",
+  "companies:copy-setup",
   "fiscal-years:open",
   "dimension-values:create",
   "dimension-values:update",

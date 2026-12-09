@@ -76,3 +76,7 @@ Fanen Organisation viser firmakodegrupper, firmakoder, profitcentre og kostcentr
 2. Grupper og firmakodedata kræver `write.config` (se Kontovedligehold). Profit- og kostcentre kræver `write.master`: `update public.app_user_access set permissions = permissions || array['write.master'] where user_id = '<bruger-id>';`
 3. Brugeren logger ud og ind igen. Nye firmakoder kan oprettes i appen (som kladde, med hovedbog, kalender og evt. gruppe) og flyttes mellem grupper. Landepakke og aktivering sker stadig med platformens kommandolinje.
 Kernen skal køre en version med `company-groups:*`, `companies:create/update` og `group-memberships:assign` og have kørt migration 0083 (`financecore-platform db migrate`).
+
+## Kopiering af opsætning (company.copy_setup)
+
+Kør `supabase/migrations/0008_company_copy_setup.sql`, giv brugeren `company.copy_setup` (`update public.app_user_access set permissions = permissions || array['company.copy_setup'] where user_id = '<bruger-id>';`) og log ind igen. Kernen skal have migration 0085. Vedligehold → Kopiér opsætning kopierer kontoplan, nummerserier, indstillinger og moms fra en anden firmakode til en kladde.
