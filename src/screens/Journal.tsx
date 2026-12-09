@@ -12,6 +12,7 @@ import { previewTax, type TaxCodeVersion } from "../journal/tax-preview";
 import { checkLocally, DOCUMENT_TYPES, isTaxedLine, type DocumentType, type JournalBatch, type JournalLine } from "../journal/journal";
 import { detailCount, emptyRow, normAmount, withSignOf, type Row } from "./journal-row";
 import { LineDetails } from "./LineDetails";
+import { COLUMNS, DEFAULT_COLUMNS, loadColumns, saveColumns, toggleColumn, visibleColumns } from "./line-columns";
 import { newBatchFields, type BatchFields, type BatchSummary } from "../journal/journal-repo";
 import { postBatch, type PostOutcome } from "../journal/post";
 
@@ -87,6 +88,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<PostOutcome | null>(null);
   const [saveError, setSaveError] = useState<unknown>();
+  const [chosen, setChosen] = useState<string[]>(loadColumns);
+  const pick = (id: string) => setChosen((c) => { const next = toggleColumn(c, id); saveColumns(next); return next; });
 
   useEffect(() => {
     const d = loaded.data;
@@ -180,6 +183,55 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
   // the VAT lines the core will add, estimated from the VAT code of each line, so that the difference of the document is readable
   const preview = previewTax(lines.map((l, i) => ({ amount_tc: l.amount_tc, tax_code_id: l.tax_code_id, taxedWithoutCode: taxedAt(i) && !l.tax_code_id })), (versionsQ.data ?? []) as TaxCodeVersion[], fields.posting_date);
   const diffWithTax = valid.length ? sumDecimals([...valid, ...preview.lines.map((p) => p.amount)]) : "0";
+  const shown = visibleColumns(chosen, rows.some((r) => (accountById.get(r.account_id)?.open_item_mode ?? "NONE") !== "NONE"));
+  const typeOf = (role: string) => dimTypes.find((t) => t.kind === "STANDARD" && t.standard_role === role);
+  const nameOf = (x: { code?: string; value_code?: string; description?: string | null; name?: string | null }) => [x.code ?? x.value_code, x.description ?? x.name].filter(Boolean).join(" ");
+
+  /** One cell of an optional column. The same fields are in the details panel; both edit the same row. */
+  const cell = (id: string, r: Row, rule: string | undefined, mode: string, taxed: boolean) => {
+    const forbidden = rule === "FORBIDDEN";
+    const off = readOnly;
+    switch (id) {
+      case "text": return <input value={r.text} disabled={off} onChange={(e) => setRow(r.key, { text: e.target.value })} aria-label="Linjetekst" />;
+      case "partner": return mode === "CONTROL" ? (
+        // a control account's open item belongs to the partner of the document, so the header partner decides when it is set
+        <select value={fields.partner_id || r.partner_id} disabled={off || Boolean(fields.partner_id)} onChange={(e) => setRow(r.key, { partner_id: e.target.value })} aria-label="Partner">
+          <option value="">Vælg</option>
+          {partnerList.map((p) => <option key={p.partner_id} value={p.partner_id}>{p.partner_code}</option>)}
+        </select>
+      ) : null;
+      case "due": return mode !== "NONE" ? <input type="date" value={r.due_date} disabled={off} onChange={(e) => setRow(r.key, { due_date: e.target.value })} aria-label="Forfaldsdato" /> : null;
+      case "tax_code": return (
+        <select value={r.tax_code_id} disabled={off || forbidden} onChange={(e) => setRow(r.key, { tax_code_id: e.target.value })} aria-label="Momskode">
+          <option value="">{rule === "MANDATORY" ? (AUTO_TAX.has(fields.document_type) ? "Automatisk" : "Vælg momskode") : "Ingen moms"}</option>
+          {taxCodes.map((t) => <option key={t.tax_code_id} value={t.tax_code_id}>{nameOf(t)}</option>)}
+        </select>
+      );
+      case "tax_class": return (
+        <select value={r.tax_class_id} disabled={off || forbidden} onChange={(e) => setRow(r.key, { tax_class_id: e.target.value })} aria-label="Momsklasse">
+          <option value="">Kontoens standard</option>
+          {taxClasses.map((t) => <option key={t.tax_class_id} value={t.tax_class_id}>{nameOf(t)}</option>)}
+        </select>
+      );
+      case "tax_date": return <input type="date" value={r.tax_date || fields.posting_date} disabled={off || forbidden} onChange={(e) => setRow(r.key, { tax_date: e.target.value })} aria-label="Momsdato" />;
+      case "origin": return <input value={r.origin_country} maxLength={2} placeholder={company.country_code ?? ""} style={{ width: "3.5rem" }} disabled={off || forbidden} onChange={(e) => setRow(r.key, { origin_country: e.target.value.toUpperCase() })} aria-label="Oprindelsesland" />;
+      case "destination": return <input value={r.destination_country} maxLength={2} placeholder={company.country_code ?? ""} style={{ width: "3.5rem" }} disabled={off || forbidden} onChange={(e) => setRow(r.key, { destination_country: e.target.value.toUpperCase() })} aria-label="Bestemmelsesland" />;
+      case "tax_amount": return <input className="num" inputMode="decimal" value={r.tax_amount} disabled={off || !taxed} style={{ width: "6rem" }} onChange={(e) => setRow(r.key, { tax_amount: e.target.value })} aria-label="Forventet moms" />;
+      case "deductible": return <input className="num" inputMode="decimal" value={r.deductible_tax} disabled={off || !taxed} style={{ width: "6rem" }} onChange={(e) => setRow(r.key, { deductible_tax: e.target.value })} aria-label="Fradragsberettiget moms" />;
+      default: {
+        const t = typeOf(id.slice(4));
+        if (!t) return <span className="small muted">Ingen dimension</span>;
+        const values = dimValues.filter((v) => v.dimension_type_id === t.dimension_type_id);
+        return (
+          <select value={r.dims[t.dimension_type_id] ?? ""} disabled={off || !values.length} aria-label={t.name ?? t.type_code}
+            onChange={(e) => setRow(r.key, { dims: { ...r.dims, [t.dimension_type_id]: e.target.value } })}>
+            <option value="">{values.length ? "Ingen" : "Ingen værdier"}</option>
+            {values.map((v) => <option key={v.dimension_value_id} value={v.dimension_value_id}>{nameOf(v)}</option>)}
+          </select>
+        );
+      }
+    }
+  };
   const canSave = !readOnly && !busy && uiIssues.length === 0;
 
   const save = async (): Promise<string | null> => {
@@ -267,8 +319,20 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
         <label>Ekstern reference<input value={fields.external_reference ?? ""} disabled={readOnly} onChange={(e) => patch({ external_reference: e.target.value || null })} /></label>
       </div>
 
+      <details style={{ margin: "0.5rem 0" }}>
+        <summary className="small">Vælg felter på linjerne</summary>
+        <div className="bar" style={{ margin: "0.5rem 0" }}>
+          {COLUMNS.map((c) => (
+            <label key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: "0.4rem" }}>
+              <input type="checkbox" checked={chosen.includes(c.id)} onChange={() => pick(c.id)} />
+              <span>{c.label}</span>
+            </label>
+          ))}
+          <button className="link" onClick={() => { const d = [...DEFAULT_COLUMNS]; setChosen(d); saveColumns(d); }}>Standard</button>
+        </div>
+      </details>
       <table>
-        <thead><tr><th style={{ width: "26%" }}>Konto</th><th>Tekst</th><th>Partner</th><th>Forfald</th><th className="num">Debet</th><th className="num">Kredit</th><th /></tr></thead>
+        <thead><tr><th style={{ width: "22%" }}>Konto</th>{shown.map((c) => <th key={c.id}>{c.label}</th>)}<th className="num">Debet</th><th className="num">Kredit</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => {
             const acc = accountById.get(r.account_id);
@@ -280,15 +344,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
               <Fragment key={r.key}>
                 <tr>
                   <td><AccountPicker accounts={accounts.data ?? []} loading={accounts.loading} text={r.accountText} disabled={readOnly} onChange={(text, id) => setRow(r.key, { accountText: text, account_id: id ?? "" })} /></td>
-                  <td><input value={r.text} disabled={readOnly} onChange={(e) => setRow(r.key, { text: e.target.value })} aria-label="Linjetekst" /></td>
-                  <td>{mode === "CONTROL" && (
-                    // a control account's open item belongs to the partner of the document, so the header partner decides when it is set
-                    <select value={fields.partner_id || r.partner_id} disabled={readOnly || Boolean(fields.partner_id)} onChange={(e) => setRow(r.key, { partner_id: e.target.value })} aria-label="Partner">
-                      <option value="">Vælg</option>
-                      {partnerList.map((p) => <option key={p.partner_id} value={p.partner_id}>{p.partner_code}</option>)}
-                    </select>
-                  )}</td>
-                  <td>{mode !== "NONE" && <input type="date" value={r.due_date} disabled={readOnly} onChange={(e) => setRow(r.key, { due_date: e.target.value })} aria-label="Forfaldsdato" />}</td>
+                  {shown.map((c) => <td key={c.id}>{cell(c.id, r, acc?.tax_code_rule, mode, taxed)}</td>)}
                   <td><input className="num" inputMode="decimal" value={r.debit} disabled={readOnly} onChange={(e) => setRow(r.key, { debit: e.target.value, credit: e.target.value ? "" : r.credit })} aria-label="Debet" /></td>
                   <td><input className="num" inputMode="decimal" value={r.credit} disabled={readOnly} onChange={(e) => setRow(r.key, { credit: e.target.value, debit: e.target.value ? "" : r.debit })} aria-label="Kredit" /></td>
                   <td style={{ whiteSpace: "nowrap" }}>
@@ -300,7 +356,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
                   <tr key={`tax-${k}`} className="muted">
                     <td style={{ paddingLeft: "1.5rem" }}>{label(p.account_id)}</td>
                     <td>Moms {p.rate}%{p.reverseCharge ? ", omvendt betalingspligt" : ""} (beregnet)</td>
-                    <td /><td />
+                    {shown.map((c) => <td key={c.id} />)}
                     <td className="num">{p.amount.startsWith("-") ? "" : fmtAmount(p.amount)}</td>
                     <td className="num">{p.amount.startsWith("-") ? fmtAmount(p.amount.slice(1)) : ""}</td>
                     <td />
@@ -308,7 +364,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
                 ))}
                 {r.open && (
                   <tr>
-                    <td colSpan={7}>
+                    <td colSpan={shown.length + 4}>
                       <LineDetails
                         row={r}
                         disabled={readOnly}
