@@ -27,3 +27,17 @@ export function sumDecimals(values: string[]): string {
 }
 
 export const isZero = (s: string): boolean => sumDecimals([s]) === "0";
+
+/** amount x rate / 100, rounded half away from zero to `scale` fraction digits, exact (no floats). The rate is in percent ("25", "6.5"). */
+export function percentOf(amount: string, ratePct: string, scale = 2): string {
+  const sa = scaleOf(amount), sr = scaleOf(ratePct);
+  const a = toScaled(amount, sa), r = toScaled(ratePct, sr);
+  const neg = (a < 0n) !== (r < 0n);
+  const num = (a < 0n ? -a : a) * (r < 0n ? -r : r) * 10n ** BigInt(scale);
+  const den = 10n ** BigInt(sa + sr + 2);
+  let q = num / den;
+  if ((num % den) * 2n >= den) q += 1n;
+  const digits = q.toString().padStart(scale + 1, "0");
+  const out = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
+  return neg && q !== 0n ? `-${out}` : out;
+}

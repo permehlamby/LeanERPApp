@@ -8,8 +8,9 @@ import { Empty, Loading, Problem } from "../app/ui";
 import { isDecimal, isZero, sumDecimals } from "../journal/decimal";
 import { fmtAmount, signedAmount, splitSigned } from "../journal/decimal-ui";
 import { fromLineDimensions, toLineDimensions } from "../journal/dimensions";
+import { previewTax, type TaxCodeVersion } from "../journal/tax-preview";
 import { checkLocally, DOCUMENT_TYPES, isTaxedLine, type DocumentType, type JournalBatch, type JournalLine } from "../journal/journal";
-import { detailCount, emptyRow, normAmount, type Row } from "./journal-row";
+import { detailCount, emptyRow, normAmount, withSignOf, type Row } from "./journal-row";
 import { LineDetails } from "./LineDetails";
 import { newBatchFields, type BatchFields, type BatchSummary } from "../journal/journal-repo";
 import { postBatch, type PostOutcome } from "../journal/post";
@@ -67,6 +68,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
   const loaded = useAsync(() => (batchId ? repo.get(batchId) : Promise.resolve(null)), [repo, batchId]);
   const partners = useAsync(() => reads.allPartners(), [reads, company.company_id]);
   const taxCodesQ = useAsync(() => reads.allTaxCodes(company.company_id), [reads, company.company_id]);
+  const versionsQ = useAsync(() => reads.allTaxCodeVersions(company.company_id), [reads, company.company_id]);
   const taxClassesQ = useAsync(() => reads.allTaxClasses(), [reads]);
   const dimTypesQ = useAsync(() => reads.allDimensionTypes(), [reads]);
   const dimValuesQ = useAsync(() => reads.allDimensionValues(), [reads]);
@@ -144,8 +146,8 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
       // a taxed line without a partner needs both countries (TAX.ORIGIN_DESTINATION_REQUIRED): the company's own country unless the line says otherwise
       origin_country: r.origin_country.trim() || (!fields.partner_id && !r.partner_id && isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? company.country_code ?? null : null),
       destination_country: r.destination_country.trim() || (!fields.partner_id && !r.partner_id && isTaxedLine({ tax_code_id: r.tax_code_id || null }, acc?.tax_code_rule) ? company.country_code ?? null : null),
-      tax_amount_tc: normAmount(r.tax_amount),
-      deductible_tax_amount_tc: normAmount(r.deductible_tax),
+      tax_amount_tc: withSignOf(normAmount(r.tax_amount), signedAmount(r.debit, r.credit) ?? ""),
+      deductible_tax_amount_tc: withSignOf(normAmount(r.deductible_tax), signedAmount(r.debit, r.credit) ?? ""),
     };
   });
   const taxedAt = (i: number) => isTaxedLine(lines[i], accountById.get(lines[i].account_id)?.tax_code_rule);
@@ -175,6 +177,9 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
   });
   const valid = lines.map((l) => l.amount_tc).filter((a) => isDecimal(a));
   const diff = valid.length ? sumDecimals(valid) : "0";
+  // the VAT lines the core will add, estimated from the VAT code of each line, so that the difference of the document is readable
+  const preview = previewTax(lines.map((l, i) => ({ amount_tc: l.amount_tc, tax_code_id: l.tax_code_id, taxedWithoutCode: taxedAt(i) && !l.tax_code_id })), (versionsQ.data ?? []) as TaxCodeVersion[], fields.posting_date);
+  const diffWithTax = valid.length ? sumDecimals([...valid, ...preview.lines.map((p) => p.amount)]) : "0";
   const canSave = !readOnly && !busy && uiIssues.length === 0;
 
   const save = async (): Promise<string | null> => {
@@ -291,6 +296,16 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
                     {!readOnly && rows.length > 2 && <> <button className="link" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>Fjern</button></>}
                   </td>
                 </tr>
+                {preview.lines.filter((p) => p.baseIndex === idx).map((p, k) => (
+                  <tr key={`tax-${k}`} className="muted">
+                    <td style={{ paddingLeft: "1.5rem" }}>{label(p.account_id)}</td>
+                    <td>Moms {p.rate}%{p.reverseCharge ? ", omvendt betalingspligt" : ""} (beregnet)</td>
+                    <td /><td />
+                    <td className="num">{p.amount.startsWith("-") ? "" : fmtAmount(p.amount)}</td>
+                    <td className="num">{p.amount.startsWith("-") ? fmtAmount(p.amount.slice(1)) : ""}</td>
+                    <td />
+                  </tr>
+                ))}
                 {r.open && (
                   <tr>
                     <td colSpan={7}>
@@ -320,8 +335,12 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
       {!readOnly && <p><button className="secondary" onClick={() => setRows((rs) => [...rs, emptyRow()])}>Tilføj linje</button></p>}
 
       {taxIsGenerated ? (
-        <p className="muted">
-          Differens før moms: {fmtAmount(diff)} {fields.transaction_currency}. Kernen tilføjer momslinjer for de momsede linjer og kontrollerer, at hele bilaget balancerer.
+        <p className={isZero(diffWithTax) && valid.length && !preview.incomplete ? "balance ok" : "balance off"}>
+          {preview.lines.length > 0 || preview.incomplete
+            ? `Differens inkl. beregnet moms: ${fmtAmount(diffWithTax)} ${fields.transaction_currency}.`
+            : `Differens før moms: ${fmtAmount(diff)} ${fields.transaction_currency}.`}
+          {" "}De grå momslinjer er beregnet her; kernen tilføjer de rigtige og kontrollerer, at hele bilaget balancerer
+          {preview.incomplete ? "; momsen er kun delvist beregnet her (momskode vælges af kernen, eller delvist fradrag), så differensen er vejledende" : "; momsen er beregnet ud fra satsen og kan afvige en øre fra kernens afrunding"}.
         </p>
       ) : (
         <p className={isZero(diff) && valid.length ? "balance ok" : "balance off"}>

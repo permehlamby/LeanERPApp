@@ -60,3 +60,14 @@ describe("row helpers", () => {
     expect(normAmount("  ")).toBeNull();
   });
 });
+
+describe("tax amount sign", () => {
+  it("takes the sign of the base line, however the user typed it", async () => {
+    const { withSignOf } = await import("../src/screens/journal-row");
+    expect(withSignOf("400", "-1600")).toBe("-400");
+    expect(withSignOf("-400", "-1600")).toBe("-400");
+    expect(withSignOf("400", "1600")).toBe("400");
+    expect(withSignOf("-400", "1600")).toBe("400");
+    expect(withSignOf(null, "-1600")).toBeNull();
+  });
+});

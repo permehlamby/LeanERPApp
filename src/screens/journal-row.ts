@@ -1,3 +1,4 @@
+import { isDecimal, isZero } from "../journal/decimal";
 import type { Selected } from "../journal/dimensions";
 
 /** One line of the journal editor, as typed by the user (strings everywhere; amounts are converted when the line is built). */
@@ -36,3 +37,10 @@ export const detailCount = (r: Row): number =>
 
 /** An amount typed with a decimal comma or point to the exact decimal string the core takes, or null when empty. */
 export const normAmount = (s: string): string | null => (s.trim() ? s.trim().replace(",", ".") : null);
+
+/** An expected or deductible tax amount typed without a sign, given the sign of its base line (debit positive, credit negative), as the core compares them. */
+export const withSignOf = (value: string | null, base: string): string | null => {
+  if (value === null || !isDecimal(value) || !isDecimal(base)) return value;
+  const abs = value.startsWith("-") ? value.slice(1) : value;
+  return base.startsWith("-") && !isZero(abs) ? `-${abs}` : abs;
+};

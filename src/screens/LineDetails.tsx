@@ -67,7 +67,7 @@ export function LineDetails({ row, disabled, taxCodes, taxClasses, dimensionType
           <p className="small muted">Bilaget har ingen partner, så kernen kræver oprindelses- og bestemmelsesland på en momset linje. Er felterne tomme, bruges selskabets land.</p>
         )}
         <p className="small muted">
-          Kernen opretter selv momslinjerne for en momset linje. Forventet moms er valgfri, har samme fortegn som linjens beløb og kontrolleres mod kernens beregning.
+          Kernen opretter selv momslinjerne for en momset linje. Forventet moms er valgfri: skriv beløbet uden fortegn, så giver appen det samme fortegn som linjen (debet plus, kredit minus). Kernen kontrollerer det mod sin beregning.
           Fradragsberettiget moms bruges kun til momskoder med fradrag efter angivet beløb.
         </p>
       </div>

@@ -1,4 +1,4 @@
-import { isDecimal, isZero } from "./decimal";
+import { isDecimal, isZero, percentOf } from "./decimal";
 
 const norm = (s: string) => s.trim().replace(",", ".");
 
@@ -26,12 +26,13 @@ export function splitSigned(amount: string): { debit: string; credit: string } {
   return amount.startsWith("-") ? { debit: "", credit: amount.slice(1) } : { debit: amount, credit: "" };
 }
 
-/** Danish display format from an exact decimal string, without floats: 1234567.5 becomes 1.234.567,5 */
+/** Danish display format from an exact decimal string, without floats, always with two decimals (rounded half away from zero, for display only): 1234567.5 becomes 1.234.567,50 */
 export function fmtAmount(s: string | null | undefined): string {
   if (s == null || s === "") return "";
   if (!isDecimal(s)) return s;
-  const neg = s.startsWith("-");
-  const [i, f] = (neg ? s.slice(1) : s).split(".");
+  const r = percentOf(s, "100", 2);
+  const neg = r.startsWith("-");
+  const [i, f] = (neg ? r.slice(1) : r).split(".");
   const grouped = i.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `${neg ? "-" : ""}${grouped}${f ? "," + f : ""}`;
 }

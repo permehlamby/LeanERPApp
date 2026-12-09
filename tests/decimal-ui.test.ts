@@ -29,9 +29,12 @@ describe("splitSigned", () => {
 
 describe("fmtAmount", () => {
   it("groups with dots and uses a decimal comma, without floats", () => {
-    expect(fmtAmount("1234567.5")).toBe("1.234.567,5");
-    expect(fmtAmount("-1000")).toBe("-1.000");
+    expect(fmtAmount("1234567.5")).toBe("1.234.567,50");
+    expect(fmtAmount("-1000")).toBe("-1.000,00");
     expect(fmtAmount("123456789012345678901234.12")).toBe("123.456.789.012.345.678.901.234,12");
+    expect(fmtAmount("0")).toBe("0,00");
+    expect(fmtAmount("12.3456")).toBe("12,35");
+    expect(fmtAmount("-0.004")).toBe("0,00");
     expect(fmtAmount(null)).toBe("");
   });
 });

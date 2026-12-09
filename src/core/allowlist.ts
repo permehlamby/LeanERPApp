@@ -19,6 +19,7 @@ export const READ_COMMANDS = [
   "fiscal-years:list",
   // Pickers for the journal lines: VAT codes and classes, dimension types and values. Read only (read.config).
   "tax-codes:list",
+  "tax-code-versions:list",
   "tax-classes:list",
   "dimension-types:list",
   "dimension-values:list",

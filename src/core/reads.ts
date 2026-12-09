@@ -35,6 +35,8 @@ export function createReads(call: CoreCall) {
     /** Pickers for journal lines: VAT codes of the company, VAT classes, dimension types and dimension values (all pages). */
     allTaxCodes: (companyId: string) =>
       allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-codes:list", { include_inactive: false, filter: { company_id: companyId }, limit: 500, cursor })),
+    allTaxCodeVersions: (companyId: string) =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-code-versions:list", { include_inactive: false, filter: { company_id: companyId }, limit: 500, cursor })),
     allTaxClasses: () =>
       allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-classes:list", { include_inactive: false, limit: 500, cursor })),
     allDimensionTypes: () =>
