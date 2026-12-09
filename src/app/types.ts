@@ -4,7 +4,13 @@ export interface Company {
   company_id: string;
   company_code: string;
   legal_name: string;
+  legal_registration_id?: string | null;
+  legal_registration_scheme?: string | null;
+  electronic_address?: string | null;
+  electronic_address_scheme?: string | null;
   local_currency: string;
+  reporting_currency?: string | null;
+  row_version?: number;
   country_code?: string;
   status?: string;
 }
@@ -51,6 +57,26 @@ export interface DimensionValue {
   company_id?: string | null; // null: usable in every company
   value_code: string;
   name?: string | null;
+  parent_value_id?: string | null;
+  valid_from?: string;
+  valid_to?: string | null;
+  active?: boolean;
+  row_version?: number;
+}
+export interface CompanyGroup {
+  group_id: string;
+  group_code: string;
+  name: string;
+  group_currency: string;
+  inventory_cost_scope?: string; // COMPANY or WAREHOUSE
+  active?: boolean;
+  row_version?: number;
+}
+export interface GroupMembership {
+  company_id: string;
+  group_id: string;
+  valid_from: string;
+  valid_to?: string | null;
 }
 
 export const asRows = <T,>(list: { items: unknown[] } | undefined): T[] => (list?.items ?? []) as T[];

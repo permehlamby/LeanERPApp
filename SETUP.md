@@ -61,3 +61,10 @@ Kontoplanen kan oprettes og vedligeholdes i appen af brugere, hvis token har `wr
 2. Giv tilladelsen til den enkelte bruger: `update public.app_user_access set permissions = permissions || array['write.config'] where user_id = '<bruger-id>';`
 3. Brugeren logger ud og ind igen, så tokenet får tilladelsen. Uden den er knapperne skjult, og kernen afviser kommandoerne.
 Kernen skal køre en version med `gl-accounts:create/update/deactivate/reactivate` (kernens arbejdskopi, endnu ikke committet).
+
+## Organisation (write.config og write.master)
+Fanen Organisation viser firmakodegrupper, firmakoder, profitcentre og kostcentre og lader brugere med de rette tilladelser vedligeholde dem.
+1. Kør `supabase/migrations/0005_organisation_maintenance.sql` på app-databasen (udvider tilladelseslisten med `write.master`).
+2. Grupper og firmakodedata kræver `write.config` (se Kontovedligehold). Profit- og kostcentre kræver `write.master`: `update public.app_user_access set permissions = permissions || array['write.master'] where user_id = '<bruger-id>';`
+3. Brugeren logger ud og ind igen. Nye firmakoder oprettes ikke i appen, men med platformens kommandolinje.
+Kernen skal køre en version med `company-groups:*` og `companies:update` og have kørt migration 0083 (`financecore-platform db migrate`).

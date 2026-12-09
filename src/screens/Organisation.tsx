@@ -1,0 +1,419 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAsync } from "../app/hooks";
+import { useServices } from "../app/services";
+import type { Company, CompanyGroup, DimensionType, DimensionValue, GroupMembership } from "../app/types";
+import { Empty, Loading, Problem } from "../app/ui";
+import { requireVersion, rowOf, versionOf } from "../app/version";
+import { diffOf, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
+
+const PARTS = [
+  ["groups", "Firmakodegrupper"],
+  ["companies", "Firmakoder"],
+  ["profit", "Profitcentre"],
+  ["cost", "Kostcentre"],
+] as const;
+type Part = (typeof PARTS)[number][0];
+
+export function Organisation() {
+  const { permissions } = useServices();
+  const [part, setPart] = useState<Part>("groups");
+  const [perms, setPerms] = useState<string[]>([]);
+  useEffect(() => { void permissions().then(setPerms); }, [permissions]);
+  const canConfig = perms.includes("write.config");
+  const canMaster = perms.includes("write.master");
+  return (
+    <section>
+      <h1>Organisation</h1>
+      <p className="muted">Firmakodegrupper, firmakoder, profitcentre og kostcentre læses fra kernen. Hvad du kan ændre, afhænger af tilladelserne i din token.</p>
+      <nav className="nav" aria-label="Organisation">
+        {PARTS.map(([k, label]) => <button key={k} aria-current={part === k} onClick={() => setPart(k)}>{label}</button>)}
+      </nav>
+      {part === "groups" && <Groups canWrite={canConfig} />}
+      {part === "companies" && <Companies canWrite={canConfig} />}
+      {part === "profit" && <Centres role="PROFIT_CENTER" title="Profitcenter" plural="profitcentre" canWrite={canMaster} />}
+      {part === "cost" && <Centres role="COST_CENTER" title="Kostcenter" plural="kostcentre" canWrite={canMaster} />}
+    </section>
+  );
+}
+
+/** One form's state: the fields, a busy flag, the last error, and one idempotency key per content (a retry after a lost answer cannot create twice). */
+function useForm<T extends object>(initial: T) {
+  const [f, setF] = useState<T>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const key = useRef(crypto.randomUUID());
+  const set = <K extends keyof T>(k: K, v: T[K]) => { setF((x) => ({ ...x, [k]: v })); key.current = crypto.randomUUID(); };
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true); setError(undefined);
+    try { await fn(); } catch (e) { setError(e); } finally { setBusy(false); }
+  };
+  return { f, set, busy, error, act, key };
+}
+
+const nul = (s: string) => (s.trim() ? s.trim() : null);
+const text = (v: string | null | undefined) => v ?? "";
+
+function FormShell({ title, error, children, actions, onSubmit }: { title: string; error: unknown; children: ReactNode; actions: ReactNode; onSubmit: () => void }) {
+  return (
+    <form className="notice" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      <h2>{title}</h2>
+      {children}
+      <Problem error={error} />
+      <div className="bar">{actions}</div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Company groups
+// ---------------------------------------------------------------------------------------------------------------------------------
+type EditGroup = { group: CompanyGroup | null };
+
+function Groups({ canWrite }: { canWrite: boolean }) {
+  const { reads, organisationWrites: w } = useServices();
+  const groups = useAsync(() => reads.allCompanyGroups(true), [reads]);
+  const members = useAsync(() => reads.allGroupMemberships(), [reads]);
+  const companies = useAsync(() => reads.allCompanies(), [reads]);
+  const [editing, setEditing] = useState<EditGroup | null>(null);
+  const [loadError, setLoadError] = useState<unknown>();
+  const [saved, setSaved] = useState("");
+  const rows = useMemo(() => [...((groups.data ?? []) as CompanyGroup[])].sort((a, b) => a.group_code.localeCompare(b.group_code)), [groups.data]);
+  const names = useMemo(() => new Map(((companies.data ?? []) as Company[]).map((c) => [c.company_id, c.company_code])), [companies.data]);
+  const today = new Date().toISOString().slice(0, 10);
+  const current = (g: CompanyGroup) => ((members.data ?? []) as GroupMembership[])
+    .filter((m) => m.group_id === g.group_id && m.valid_from <= today && (!m.valid_to || m.valid_to > today))
+    .map((m) => names.get(m.company_id) ?? m.company_id).sort();
+  const refresh = () => { groups.reload(); members.reload(); };
+
+  const open = async (g: CompanyGroup) => {
+    setLoadError(undefined); setSaved("");
+    try {
+      const fresh = await reads.companyGroup(g.group_id);
+      setEditing({ group: { ...g, ...rowOf<CompanyGroup>(fresh), row_version: versionOf(fresh) } });
+    } catch (e) { setLoadError(e); }
+  };
+
+  return (
+    <>
+      <div className="bar">
+        <span className="small muted">{rows.length} grupper</span>
+        {canWrite && !editing && <button onClick={() => { setSaved(""); setEditing({ group: null }); }}>Ny firmakodegruppe</button>}
+      </div>
+      {!canWrite && <p className="small muted">Du har ikke tilladelsen write.config og kan kun se grupperne.</p>}
+      {saved && <div className="notice">{saved}</div>}
+      <Problem error={loadError ?? groups.error} />
+      {editing && (
+        <GroupForm
+          key={editing.group?.group_id ?? "new"}
+          group={editing.group}
+          onCancel={() => setEditing(null)}
+          onSave={async (fields, key) => {
+            const g = editing.group;
+            const r = g ? await w.updateGroup(g.group_id, requireVersion(g.row_version, "Gruppen"), fields, key) : await w.createGroup(fields, key);
+            setSaved(g ? `Gruppe ${g.group_code} er gemt (version ${r.row_version}).` : "Gruppen er oprettet.");
+            setEditing(null); refresh();
+          }}
+          onStatus={editing.group ? async (deactivate, key) => {
+            const g = editing.group!;
+            const v = requireVersion(g.row_version, "Gruppen");
+            if (deactivate) await w.deactivateGroup(g.group_id, v, "MAINTENANCE", key); else await w.reactivateGroup(g.group_id, v, "MAINTENANCE", key);
+            setSaved(`Gruppe ${g.group_code} er ${deactivate ? "deaktiveret" : "genaktiveret"}.`); setEditing(null); refresh();
+          } : undefined}
+        />
+      )}
+      <Loading on={groups.loading} />
+      {!groups.loading && !rows.length && <Empty>Ingen firmakodegrupper.</Empty>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>Kode</th><th>Navn</th><th>Gruppevaluta</th><th>Lageromkostning</th><th>Firmakoder i dag</th><th /></tr></thead>
+          <tbody>
+            {rows.map((g) => (
+              <tr key={g.group_id} className={g.active === false ? "muted" : undefined}>
+                <td>{g.group_code}</td>
+                <td>{g.name}{g.active === false ? " (inaktiv)" : ""}</td>
+                <td>{g.group_currency}</td>
+                <td>{g.inventory_cost_scope === "WAREHOUSE" ? "Pr. lager" : "Pr. selskab"}</td>
+                <td>{current(g).join(", ")}</td>
+                <td className="num">{canWrite && <button className="link" onClick={() => void open(g)}>Vedligehold</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function GroupForm({ group, onSave, onStatus, onCancel }: {
+  group: CompanyGroup | null;
+  onSave: (fields: Partial<GroupFields>, key: string) => Promise<void>;
+  onStatus?: (deactivate: boolean, key: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const initial: GroupFields = useMemo(() => ({
+    group_code: group?.group_code ?? "", name: group?.name ?? "", group_currency: group?.group_currency ?? "DKK", inventory_cost_scope: group?.inventory_cost_scope ?? "COMPANY",
+  }), [group]);
+  const { f, set, busy, error, act, key } = useForm<GroupFields>(initial);
+  const diff = group ? diffOf(initial, f) : f;
+  const nothing = !!group && Object.keys(diff).length === 0;
+  const inactive = group?.active === false;
+  return (
+    <FormShell
+      title={group ? `Vedligehold gruppe ${group.group_code}${inactive ? " (inaktiv)" : ""}` : "Ny firmakodegruppe"}
+      error={error}
+      onSubmit={() => void act(() => onSave(diff, key.current))}
+      actions={<>
+        <button type="submit" disabled={busy || nothing}>{group ? "Gem ændringer" : "Opret gruppe"}</button>
+        <button type="button" className="link" onClick={onCancel} disabled={busy}>Annullér</button>
+        {group && onStatus && <button type="button" className="link" disabled={busy} onClick={() => void act(() => onStatus(!inactive, crypto.randomUUID()))}>{inactive ? "Genaktivér gruppe" : "Deaktivér gruppe"}</button>}
+      </>}
+    >
+      <div className="bar">
+        <label>Gruppekode<input value={f.group_code} maxLength={50} onChange={(e) => set("group_code", e.target.value)} required /></label>
+        <label>Navn<input value={f.name} maxLength={100} onChange={(e) => set("name", e.target.value)} required style={{ width: "20rem" }} /></label>
+        <label>Gruppevaluta<input value={f.group_currency} maxLength={3} style={{ width: "5rem" }} onChange={(e) => set("group_currency", e.target.value.toUpperCase())} required /></label>
+        <label>Lageromkostning
+          <select value={f.inventory_cost_scope} onChange={(e) => set("inventory_cost_scope", e.target.value)}>
+            <option value="COMPANY">Pr. selskab</option><option value="WAREHOUSE">Pr. lager</option>
+          </select>
+        </label>
+      </div>
+      <p className="small muted">Gruppevalutaen kan ikke ændres, når gruppen har medlemmer, og lageromkostningen ikke, når et medlem har lagerbevægelser. En gruppe med aktuelle medlemmer kan ikke deaktiveres.</p>
+    </FormShell>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Companies (company codes)
+// ---------------------------------------------------------------------------------------------------------------------------------
+function Companies({ canWrite }: { canWrite: boolean }) {
+  const { reads, organisationWrites: w } = useServices();
+  const companies = useAsync(() => reads.allCompanies(), [reads]);
+  const groups = useAsync(() => reads.allCompanyGroups(true), [reads]);
+  const members = useAsync(() => reads.allGroupMemberships(), [reads]);
+  const [editing, setEditing] = useState<Company | null>(null);
+  const [loadError, setLoadError] = useState<unknown>();
+  const [saved, setSaved] = useState("");
+  const rows = useMemo(() => [...((companies.data ?? []) as Company[])].sort((a, b) => a.company_code.localeCompare(b.company_code)), [companies.data]);
+  const groupName = useMemo(() => new Map(((groups.data ?? []) as CompanyGroup[]).map((g) => [g.group_id, g.group_code])), [groups.data]);
+  const today = new Date().toISOString().slice(0, 10);
+  const groupOf = (c: Company) => {
+    const m = ((members.data ?? []) as GroupMembership[]).find((x) => x.company_id === c.company_id && x.valid_from <= today && (!x.valid_to || x.valid_to > today));
+    return m ? groupName.get(m.group_id) ?? m.group_id : "";
+  };
+
+  const open = async (c: Company) => {
+    setLoadError(undefined); setSaved("");
+    try {
+      const fresh = await reads.company(c.company_id);
+      setEditing({ ...c, ...rowOf<Company>(fresh), row_version: versionOf(fresh) });
+    } catch (e) { setLoadError(e); }
+  };
+
+  return (
+    <>
+      <p className="small muted">Et nyt selskab oprettes ikke her, men med platformens kommandolinje (ledger, kalender, gruppemedlemskab og indstillinger følger med). Her vedligeholdes selskabets navn, registrerings- og e-fakturaoplysninger. Land, valuta og kalender kan ikke ændres.</p>
+      {!canWrite && <p className="small muted">Du har ikke tilladelsen write.config og kan kun se selskaberne.</p>}
+      {saved && <div className="notice">{saved}</div>}
+      <Problem error={loadError ?? companies.error} />
+      {editing && (
+        <CompanyForm
+          key={editing.company_id}
+          company={editing}
+          onCancel={() => setEditing(null)}
+          onSave={async (fields, key) => {
+            const r = await w.updateCompany(editing.company_id, requireVersion(editing.row_version, "Selskabet"), fields, key);
+            setSaved(`Firmakode ${editing.company_code} er gemt (version ${r.row_version}).`);
+            setEditing(null); companies.reload();
+          }}
+        />
+      )}
+      <Loading on={companies.loading} />
+      {!companies.loading && !rows.length && <Empty>Ingen firmakoder.</Empty>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>Firmakode</th><th>Juridisk navn</th><th>Land</th><th>Valuta</th><th>Status</th><th>Gruppe</th><th /></tr></thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.company_id} className={c.status === "INACTIVE" ? "muted" : undefined}>
+                <td>{c.company_code}</td><td>{c.legal_name}</td><td>{c.country_code ?? ""}</td><td>{c.local_currency}</td>
+                <td>{({ ACTIVE: "Aktiv", DRAFT: "Kladde", INACTIVE: "Inaktiv" } as Record<string, string>)[c.status ?? ""] ?? c.status ?? ""}</td>
+                <td>{groupOf(c)}</td>
+                <td className="num">{canWrite && <button className="link" onClick={() => void open(c)}>Vedligehold</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function CompanyForm({ company, onSave, onCancel }: { company: Company; onSave: (fields: Partial<CompanyFields>, key: string) => Promise<void>; onCancel: () => void }) {
+  const initial: CompanyFields = useMemo(() => ({
+    legal_name: company.legal_name, legal_registration_id: company.legal_registration_id ?? null, legal_registration_scheme: company.legal_registration_scheme ?? null,
+    electronic_address: company.electronic_address ?? null, electronic_address_scheme: company.electronic_address_scheme ?? null,
+  }), [company]);
+  const { f, set, busy, error, act, key } = useForm<CompanyFields>(initial);
+  const diff = diffOf(initial, f);
+  return (
+    <FormShell
+      title={`Vedligehold firmakode ${company.company_code}`}
+      error={error}
+      onSubmit={() => void act(() => onSave(diff, key.current))}
+      actions={<>
+        <button type="submit" disabled={busy || Object.keys(diff).length === 0}>Gem ændringer</button>
+        <button type="button" className="link" onClick={onCancel} disabled={busy}>Annullér</button>
+      </>}
+    >
+      <div className="bar">
+        <label>Juridisk navn<input value={f.legal_name} maxLength={200} onChange={(e) => set("legal_name", e.target.value)} required style={{ width: "24rem" }} /></label>
+        <label>Registreringsnr. (CVR)<input value={text(f.legal_registration_id)} maxLength={50} onChange={(e) => set("legal_registration_id", nul(e.target.value))} /></label>
+        <label>Registreringsskema<input value={text(f.legal_registration_scheme)} maxLength={50} onChange={(e) => set("legal_registration_scheme", nul(e.target.value))} /></label>
+      </div>
+      <div className="bar">
+        <label>Elektronisk adresse (EAN/Peppol)<input value={text(f.electronic_address)} maxLength={100} onChange={(e) => set("electronic_address", nul(e.target.value))} /></label>
+        <label>Adresseskema<input value={text(f.electronic_address_scheme)} maxLength={50} onChange={(e) => set("electronic_address_scheme", nul(e.target.value))} /></label>
+      </div>
+    </FormShell>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Profit centres and cost centres: values of the standard dimension type with that role
+// ---------------------------------------------------------------------------------------------------------------------------------
+function Centres({ role, title, plural, canWrite }: { role: "PROFIT_CENTER" | "COST_CENTER"; title: string; plural: string; canWrite: boolean }) {
+  const { reads, organisationWrites: w } = useServices();
+  const types = useAsync(() => reads.allDimensionTypes(), [reads]);
+  const values = useAsync(() => reads.allDimensionValues(true), [reads]);
+  const companies = useAsync(() => reads.allCompanies(), [reads]);
+  const [editing, setEditing] = useState<{ value: DimensionValue | null } | null>(null);
+  const [loadError, setLoadError] = useState<unknown>();
+  const [saved, setSaved] = useState("");
+  const type = ((types.data ?? []) as DimensionType[]).find((t) => t.standard_role === role);
+  const list = ((companies.data ?? []) as Company[]);
+  const code = useMemo(() => new Map(list.map((c) => [c.company_id, c.company_code])), [list]);
+  const rows = useMemo(
+    () => ((values.data ?? []) as DimensionValue[]).filter((v) => type && v.dimension_type_id === type.dimension_type_id).sort((a, b) => a.value_code.localeCompare(b.value_code, undefined, { numeric: true })),
+    [values.data, type],
+  );
+
+  const open = async (v: DimensionValue) => {
+    setLoadError(undefined); setSaved("");
+    try {
+      const fresh = await reads.dimensionValue(v.dimension_value_id);
+      setEditing({ value: { ...v, ...rowOf<DimensionValue>(fresh), row_version: versionOf(fresh) } });
+    } catch (e) { setLoadError(e); }
+  };
+
+  return (
+    <>
+      <div className="bar">
+        <span className="small muted">{rows.length} {plural}</span>
+        {canWrite && type && !editing && <button onClick={() => { setSaved(""); setEditing({ value: null }); }}>Nyt {title.toLowerCase()}</button>}
+      </div>
+      {!canWrite && <p className="small muted">Du har ikke tilladelsen write.master og kan kun se {plural}.</p>}
+      {!types.loading && !type && <div className="notice bad">Kernen har ingen dimensionstype med rollen {role}.</div>}
+      {saved && <div className="notice">{saved}</div>}
+      <Problem error={loadError ?? types.error ?? values.error} />
+      {editing && type && (
+        <CentreForm
+          key={editing.value?.dimension_value_id ?? "new"}
+          title={title}
+          value={editing.value}
+          companies={list}
+          siblings={rows}
+          onCancel={() => setEditing(null)}
+          onSave={async (fields, key) => {
+            const v = editing.value;
+            const r = v
+              ? await w.updateValue(v.dimension_value_id, requireVersion(v.row_version, title), fields, key)
+              : await w.createValue({ ...fields, dimension_type_id: type.dimension_type_id }, key);
+            setSaved(v ? `${title} ${v.value_code} er gemt (version ${r.row_version}).` : `${title}et er oprettet.`);
+            setEditing(null); values.reload();
+          }}
+          onStatus={editing.value ? async (deactivate, key) => {
+            const v = editing.value!;
+            const ver = requireVersion(v.row_version, title);
+            if (deactivate) await w.deactivateValue(v.dimension_value_id, ver, "MAINTENANCE", key); else await w.reactivateValue(v.dimension_value_id, ver, "MAINTENANCE", key);
+            setSaved(`${title} ${v.value_code} er ${deactivate ? "deaktiveret" : "genaktiveret"}.`); setEditing(null); values.reload();
+          } : undefined}
+        />
+      )}
+      <Loading on={values.loading || types.loading} />
+      {!values.loading && type && !rows.length && <Empty>Ingen {plural}.</Empty>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>Kode</th><th>Navn</th><th>Selskab</th><th>Overordnet</th><th>Gyldig</th><th /></tr></thead>
+          <tbody>
+            {rows.map((v) => (
+              <tr key={v.dimension_value_id} className={v.active === false ? "muted" : undefined}>
+                <td>{v.value_code}</td>
+                <td>{v.name ?? ""}{v.active === false ? " (inaktiv)" : ""}</td>
+                <td>{v.company_id ? code.get(v.company_id) ?? v.company_id : "Alle selskaber"}</td>
+                <td>{rows.find((p) => p.dimension_value_id === v.parent_value_id)?.value_code ?? ""}</td>
+                <td>{v.valid_from ?? ""}{v.valid_to ? ` til ${v.valid_to}` : ""}</td>
+                <td className="num">{canWrite && <button className="link" onClick={() => void open(v)}>Vedligehold</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+type CentreFields = Omit<ValueFields, "dimension_type_id">;
+
+function CentreForm({ title, value, companies, siblings, onSave, onStatus, onCancel }: {
+  title: string;
+  value: DimensionValue | null;
+  companies: Company[];
+  siblings: DimensionValue[];
+  onSave: (fields: Partial<CentreFields>, key: string) => Promise<void>;
+  onStatus?: (deactivate: boolean, key: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const initial: CentreFields = useMemo(() => ({
+    company_id: value?.company_id ?? null, value_code: value?.value_code ?? "", name: value?.name ?? "", parent_value_id: value?.parent_value_id ?? null,
+    valid_from: value?.valid_from ?? "1900-01-01", valid_to: value?.valid_to ?? null,
+  }), [value]);
+  const { f, set, busy, error, act, key } = useForm<CentreFields>(initial);
+  const diff = value ? diffOf(initial, f) : f;
+  const nothing = !!value && Object.keys(diff).length === 0;
+  const inactive = value?.active === false;
+  return (
+    <FormShell
+      title={value ? `Vedligehold ${title.toLowerCase()} ${value.value_code}${inactive ? " (inaktiv)" : ""}` : `Nyt ${title.toLowerCase()}`}
+      error={error}
+      onSubmit={() => void act(() => onSave(diff, key.current))}
+      actions={<>
+        <button type="submit" disabled={busy || nothing}>{value ? "Gem ændringer" : "Opret"}</button>
+        <button type="button" className="link" onClick={onCancel} disabled={busy}>Annullér</button>
+        {value && onStatus && <button type="button" className="link" disabled={busy} onClick={() => void act(() => onStatus(!inactive, crypto.randomUUID()))}>{inactive ? "Genaktivér" : "Deaktivér"}</button>}
+      </>}
+    >
+      <div className="bar">
+        <label>Kode<input value={f.value_code} maxLength={50} onChange={(e) => set("value_code", e.target.value)} required /></label>
+        <label>Navn<input value={f.name} maxLength={100} onChange={(e) => set("name", e.target.value)} required style={{ width: "20rem" }} /></label>
+        <label>Selskab
+          <select value={text(f.company_id)} onChange={(e) => set("company_id", nul(e.target.value))}>
+            <option value="">Alle selskaber</option>
+            {companies.map((c) => <option key={c.company_id} value={c.company_id}>{c.company_code} {c.legal_name}</option>)}
+          </select>
+        </label>
+        <label>Overordnet
+          <select value={text(f.parent_value_id)} onChange={(e) => set("parent_value_id", nul(e.target.value))}>
+            <option value="">Ingen</option>
+            {siblings.filter((s) => s.dimension_value_id !== value?.dimension_value_id).map((s) => <option key={s.dimension_value_id} value={s.dimension_value_id}>{s.value_code} {s.name ?? ""}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="bar">
+        <label>Gyldig fra<input type="date" value={f.valid_from} onChange={(e) => set("valid_from", e.target.value)} required /></label>
+        <label>Gyldig til<input type="date" value={text(f.valid_to)} onChange={(e) => set("valid_to", nul(e.target.value))} /></label>
+      </div>
+      <p className="small muted">Kernen afviser ændringer, der strider mod bogførte linjer, med en forklaring. Et {title.toLowerCase()} uden selskab kan bruges i alle selskaber.</p>
+    </FormShell>
+  );
+}

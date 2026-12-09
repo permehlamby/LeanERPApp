@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS } from "../src/core/allowlist";
-import { changedFields, permissionsOf } from "../src/core/writes";
+import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS } from "../src/core/allowlist";
+import { changedFields, diffOf, permissionsOf } from "../src/core/writes";
 
 const spec = JSON.parse(readFileSync("contract/openapi.json", "utf8"));
 const walk = (d: string): string[] =>
@@ -13,7 +13,7 @@ const walk = (d: string): string[] =>
 
 describe("boundary to the core", () => {
   it("every allowed command exists in the contract", () => {
-    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
+    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
   });
 
   it("read commands need read.*; only journal-documents:post needs journal.post", () => {
@@ -51,5 +51,22 @@ describe("account maintenance (the one write exception)", () => {
     const token = `x.${btoa(JSON.stringify({ permissions: ["read.config", "write.config"] }))}.y`;
     expect(permissionsOf(token)).toEqual(["read.config", "write.config"]);
     expect(permissionsOf("garbage")).toEqual([]);
+  });
+});
+
+describe("organisation maintenance (the second write exception)", () => {
+  it("is exactly groups, company data and dimension values, with write.config and write.master", () => {
+    expect([...ORGANISATION_WRITE_COMMANDS].sort()).toEqual([
+      "companies:update",
+      "company-groups:create", "company-groups:deactivate", "company-groups:reactivate", "company-groups:update",
+      "dimension-values:create", "dimension-values:deactivate", "dimension-values:reactivate", "dimension-values:update",
+    ]);
+    for (const c of ORGANISATION_WRITE_COMMANDS) {
+      const expected = c.startsWith("dimension-values:") ? "write.master" : "write.config";
+      expect(spec.paths[`/v1/${c}`].post["x-permission"], c).toBe(expected);
+    }
+  });
+  it("sends only changed fields", () => {
+    expect(diffOf({ a: "1", b: null as string | null }, { a: "1", b: "x" })).toEqual({ b: "x" });
   });
 });

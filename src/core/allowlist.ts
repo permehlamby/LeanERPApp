@@ -23,6 +23,12 @@ export const READ_COMMANDS = [
   "tax-classes:list",
   "dimension-types:list",
   "dimension-values:list",
+  "dimension-values:get",
+  // Organisation screen: groups, company data, memberships (read.config).
+  "company-groups:list",
+  "company-groups:get",
+  "companies:get",
+  "group-memberships:list",
 ] as const;
 
 export const POST_COMMANDS = ["journal-documents:post"] as const;
@@ -36,10 +42,25 @@ export const ACCOUNT_WRITE_COMMANDS = [
   "gl-accounts:reactivate",
 ] as const;
 
+// Organisation maintenance, a second deliberate exception requested by the owner of the core (2026-12-09): company groups and the descriptive data of a
+// company (write.config), and the values of the cost centre and profit centre dimensions (write.master). Creating a company stays a platform CLI job.
+export const ORGANISATION_WRITE_COMMANDS = [
+  "company-groups:create",
+  "company-groups:update",
+  "company-groups:deactivate",
+  "company-groups:reactivate",
+  "companies:update",
+  "dimension-values:create",
+  "dimension-values:update",
+  "dimension-values:deactivate",
+  "dimension-values:reactivate",
+] as const;
+
 export type ReadCommand = (typeof READ_COMMANDS)[number];
 export type PostCommand = (typeof POST_COMMANDS)[number];
 export type AccountWriteCommand = (typeof ACCOUNT_WRITE_COMMANDS)[number];
-export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand;
+export type OrganisationWriteCommand = (typeof ORGANISATION_WRITE_COMMANDS)[number];
+export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand | OrganisationWriteCommand;
 
-const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS]);
+const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS]);
 export const isAllowed = (c: string): c is AllowedCommand => ALL.has(c);

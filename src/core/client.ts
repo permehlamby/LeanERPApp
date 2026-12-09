@@ -1,4 +1,4 @@
-import { ACCOUNT_WRITE_COMMANDS, isAllowed, POST_COMMANDS, type AllowedCommand } from "./allowlist";
+import { ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS, isAllowed, POST_COMMANDS, type AllowedCommand } from "./allowlist";
 
 export interface CoreClientOptions {
   baseUrl: string; // CORE_API_URL
@@ -20,7 +20,7 @@ export function createCoreClient(o: CoreClientOptions) {
   const f = o.fetchImpl ?? fetch;
   return async function call<TRes>(command: AllowedCommand, body: unknown, idempotencyKey?: string): Promise<TRes> {
     if (!isAllowed(command)) throw new Error(`Command not allowed in this app: ${command}`);
-    const isPost = ([...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS] as readonly string[]).includes(command);
+    const isPost = ([...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS] as readonly string[]).includes(command);
     if (isPost && !idempotencyKey) throw new Error("A post or a change needs an idempotency key");
     const res = await f(`${o.baseUrl}/v1/${command}`, {
       method: "POST",

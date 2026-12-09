@@ -41,8 +41,17 @@ export function createReads(call: CoreCall) {
       allPages<unknown>((cursor) => read<S["MasterRowList"]>("tax-classes:list", { include_inactive: false, limit: 500, cursor })),
     allDimensionTypes: () =>
       allPages<unknown>((cursor) => read<S["MasterRowList"]>("dimension-types:list", { include_inactive: false, limit: 500, cursor })),
-    allDimensionValues: () =>
-      allPages<unknown>((cursor) => read<S["MasterRowList"]>("dimension-values:list", { include_inactive: false, limit: 500, cursor })),
+    allDimensionValues: (includeInactive = false) =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("dimension-values:list", { include_inactive: includeInactive, limit: 500, cursor })),
+    dimensionValue: (id: string) => read<unknown>("dimension-values:get", { id }),
+    /** Organisation: groups, companies (also the inactive and draft ones), memberships. */
+    allCompanyGroups: (includeInactive = true) =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("company-groups:list", { include_inactive: includeInactive, limit: 500, cursor })),
+    companyGroup: (id: string) => read<unknown>("company-groups:get", { id }),
+    allCompanies: () => allPages<unknown>((cursor) => read<S["MasterRowList"]>("companies:list", { include_inactive: true, limit: 500, cursor })),
+    company: (id: string) => read<unknown>("companies:get", { id }),
+    allGroupMemberships: () =>
+      allPages<unknown>((cursor) => read<S["MasterRowList"]>("group-memberships:list", { include_inactive: true, limit: 500, cursor })),
 
     /** Every partner (codes only, no personal data), all pages. */
     allPartners: () =>

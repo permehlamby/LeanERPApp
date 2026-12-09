@@ -64,3 +64,56 @@ export function permissionsOf(accessToken: string | null | undefined): string[] 
     return [];
   }
 }
+
+/** Fields of a company_group (core spec 07, 5.3). */
+export interface GroupFields {
+  group_code: string;
+  name: string;
+  group_currency: string;
+  inventory_cost_scope: string;
+}
+/** The descriptive data of a company that companies:update may change. Country, currencies and calendar are never changed by a command. */
+export interface CompanyFields {
+  legal_name: string;
+  legal_registration_id: string | null;
+  legal_registration_scheme: string | null;
+  electronic_address: string | null;
+  electronic_address_scheme: string | null;
+}
+/** Fields of a dimension value (core spec 07, 6.5): a cost centre or a profit centre is a value of the dimension type with that standard role. */
+export interface ValueFields {
+  dimension_type_id: string;
+  company_id: string | null;
+  value_code: string;
+  name: string;
+  parent_value_id: string | null;
+  valid_from: string;
+  valid_to: string | null;
+}
+
+/** Organisation maintenance: groups and companies (write.config), cost and profit centres (write.master). One idempotency key per submitted form. */
+export function createOrganisationWrites(call: CoreCall) {
+  const run = async (command: Parameters<CoreCall>[0], body: unknown, key: string) => (await call<Envelope<MasterResult>>(command, body, key)).result;
+  const status = (command: Parameters<CoreCall>[0]) => (id: string, expectedVersion: number, reason: string, key: string) =>
+    run(command, { id, expected_version: expectedVersion, reason_code: reason }, key);
+  return {
+    createGroup: (fields: Partial<GroupFields>, key: string) => run("company-groups:create", { fields }, key),
+    updateGroup: (id: string, v: number, fields: Partial<GroupFields>, key: string) => run("company-groups:update", { group_id: id, expected_version: v, fields }, key),
+    deactivateGroup: status("company-groups:deactivate"),
+    reactivateGroup: status("company-groups:reactivate"),
+    updateCompany: (id: string, v: number, fields: Partial<CompanyFields>, key: string) => run("companies:update", { company_id: id, expected_version: v, fields }, key),
+    createValue: (fields: Partial<ValueFields>, key: string) => run("dimension-values:create", { fields }, key),
+    updateValue: (id: string, v: number, fields: Partial<ValueFields>, key: string) =>
+      run("dimension-values:update", { dimension_value_id: id, expected_version: v, fields }, key),
+    deactivateValue: status("dimension-values:deactivate"),
+    reactivateValue: status("dimension-values:reactivate"),
+  };
+}
+export type OrganisationWrites = ReturnType<typeof createOrganisationWrites>;
+
+/** Generic form of changedFields: only what differs from the current row. */
+export function diffOf<T extends object>(current: T, next: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(next) as (keyof T)[]) if (current[k] !== next[k]) out[k] = next[k];
+  return out;
+}

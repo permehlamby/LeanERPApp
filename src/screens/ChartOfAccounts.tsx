@@ -4,19 +4,12 @@ import { useAsync } from "../app/hooks";
 import { useServices } from "../app/services";
 import type { Account, TaxClass } from "../app/types";
 import { Empty, Loading, Problem } from "../app/ui";
+import { versionOf } from "../app/version";
 import { AccountForm, type FormAccount } from "./AccountForm";
 
 const TYPE: Record<string, string> = { ASSET: "Aktiv", LIABILITY: "Passiv", EQUITY: "Egenkapital", REVENUE: "Indtægt", EXPENSE: "Omkostning" };
 const MODE: Record<string, string> = { NONE: "", CONTROL: "Kontrolkonto (debitor/kreditor)", GL_OPEN_ITEM: "Åbne poster" };
 const RULE: Record<string, string> = { MANDATORY: "Påkrævet", OPTIONAL: "Tilladt", FORBIDDEN: "Ingen moms" };
-
-type VersionHolder = { row_version?: number | string; row?: { row_version?: number | string }; result?: { row_version?: number | string } };
-/** The row version of a master row as the core returns it (directly, or inside a wrapper on a single read). */
-const versionOf = (x: unknown): number | undefined => {
-  const o = x as VersionHolder | null;
-  const v = o?.row_version ?? o?.row?.row_version ?? o?.result?.row_version;
-  return v === undefined ? undefined : Number(v);
-};
 
 export function ChartOfAccounts({ onOpenLedger }: { onOpenLedger: (accountId: string) => void }) {
   const { company, accounts: shared } = useCompany();

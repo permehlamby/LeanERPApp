@@ -11,6 +11,7 @@ import { Postings } from "../screens/Postings";
 import { ArAp } from "../screens/ArAp";
 import { TrialBalance } from "../screens/TrialBalance";
 import { Journal } from "../screens/Journal";
+import { Organisation } from "../screens/Organisation";
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -61,6 +62,7 @@ const TABS = [
   ["arap", "Debitorer og kreditorer"],
   ["tb", "Saldobalance"],
   ["journal", "Kassekladde"],
+  ["org", "Organisation"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -118,6 +120,7 @@ function Screen({ tab, ledgerAccount, openLedger }: { tab: Tab; ledgerAccount: s
       {tab === "arap" && <ArAp />}
       {tab === "tb" && <TrialBalance />}
       {tab === "journal" && <Journal />}
+      {tab === "org" && <Organisation />}
     </>
   );
 }
