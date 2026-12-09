@@ -25,6 +25,7 @@ export function Organisation() {
     <section>
       <h1>Organisation</h1>
       <p className="muted">Firmakodegrupper, firmakoder, profitcentre og kostcentre læses fra kernen. Hvad du kan ændre, afhænger af tilladelserne i din token.</p>
+      <p className="small muted">Tilladelser i din token: {perms.length ? perms.join(", ") : "ingen (log ud og ind igen)"}</p>
       <nav className="nav" aria-label="Organisation">
         {PARTS.map(([k, label]) => <button key={k} aria-current={part === k} onClick={() => setPart(k)}>{label}</button>)}
       </nav>
