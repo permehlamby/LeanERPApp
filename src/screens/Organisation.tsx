@@ -412,6 +412,9 @@ const CHECK_HELP: Record<string, string> = {
   LEDGER: "LEDGER: virksomheden har ingen standardhovedbog",
   FISCAL_YEAR_OPEN: "FISCAL_YEAR_OPEN: intet åbent regnskabsår (åbn et under Regnskabsår ovenfor)",
   COMPANY_SETTING_VERSION: "COMPANY_SETTING_VERSION: ingen gældende firmaindstilling (landepakken er ikke indlæst)",
+  RETENTION_RULES: "RETENTION_RULES: opbevaringsregel for hovedbog og juridisk snapshot mangler (kopiér opsætning eller indlæs landepakken)",
+  ROLES: "ROLES: kontoroller er ikke tildelt (kopiér opsætning eller indlæs landepakken)",
+  ROLE_ACCOUNT_RULES: "ROLE_ACCOUNT_RULES: en kontorolle peger på en konto, der ikke opfylder rollens regler",
   SERIES_ASSIGNED_JOURNAL: "SERIES_ASSIGNED_JOURNAL: ingen nummerserie til kassekladden (landepakken er ikke indlæst)",
 };
 
@@ -427,7 +430,11 @@ function ActivateCompany({ company, canActivate, onActivated }: { company: Compa
     try { setReport(await w.checkReadiness(company.company_id)); }
     catch (e) {
       const errs = e instanceof CoreError ? ((e.problem as { errors?: { code: string; params?: { check?: string } | null }[] } | null)?.errors ?? []) : [];
-      const failed = errs.filter((x) => x.code === "CONFIG.COMPANY_NOT_READY").map((x) => String(x.params?.check ?? ""));
+      const failed = errs.filter((x) => x.code === "CONFIG.COMPANY_NOT_READY").map((x) => {
+        const detail = (x.params as { detail?: string | null } | null | undefined)?.detail;
+        const check = String(x.params?.check ?? "");
+        return detail ? `${check}: ${detail}` : check;
+      });
       if (!failed.length) throw e;
       setMissing(failed);
     }
@@ -455,7 +462,7 @@ function ActivateCompany({ company, canActivate, onActivated }: { company: Compa
       {missing && (
         <div className="notice">
           <strong>Ikke klar til aktivering. Mangler:</strong>
-          <ul className="small">{missing.map((m) => <li key={m}>{CHECK_HELP[m] ?? m}</li>)}</ul>
+          <ul className="small">{missing.map((m) => <li key={m}>{CHECK_HELP[m.split(":")[0]] ? CHECK_HELP[m.split(":")[0]] + (m.includes(":") ? " (" + m.split(": ").slice(1).join(": ") + ")" : "") : m}</li>)}</ul>
         </div>
       )}
       {report && <p className="small">{report.ready ? "Klar til aktivering." : "Ikke klar: ret de punkter, der er markeret med ✗."}</p>}
