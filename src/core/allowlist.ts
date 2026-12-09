@@ -29,6 +29,7 @@ export const READ_COMMANDS = [
   "company-groups:get",
   "companies:get",
   "group-memberships:list",
+  "companies:check-readiness",
 ] as const;
 
 export const POST_COMMANDS = ["journal-documents:post"] as const;
@@ -43,7 +44,7 @@ export const ACCOUNT_WRITE_COMMANDS = [
 ] as const;
 
 // Organisation maintenance, a second deliberate exception requested by the owner of the core (2026-12-09): company groups and the descriptive data of a
-// company (write.config), and the values of the cost centre and profit centre dimensions (write.master). Creating a company stays a platform CLI job.
+// company (write.config), and the values of the cost centre and profit centre dimensions (write.master). Activating a company (companies:activate, permission company.activate) was added at the owner's request the same day; the country package stays a platform CLI job.
 export const ORGANISATION_WRITE_COMMANDS = [
   "company-groups:create",
   "company-groups:update",
@@ -52,6 +53,8 @@ export const ORGANISATION_WRITE_COMMANDS = [
   "companies:create",
   "companies:update",
   "group-memberships:assign",
+  "companies:activate",
+  "fiscal-years:open",
   "dimension-values:create",
   "dimension-values:update",
   "dimension-values:deactivate",

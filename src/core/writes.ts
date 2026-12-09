@@ -22,6 +22,24 @@ export interface MasterResult {
   row_version: number;
   changed_fields: string[];
 }
+export interface Readiness {
+  company_id: string;
+  status: string;
+  ready: boolean;
+  checks: { check: string; passed: boolean; detail?: string | null; is_warning: boolean }[];
+}
+export interface OpenedYear {
+  company_id: string;
+  fiscal_year: number;
+  start_date: string;
+  end_date: string;
+  periods: { period_no: number; period_type: string; start_date: string; end_date: string }[];
+}
+export interface Activated {
+  company_id: string;
+  status: string;
+  created_chain_heads: string[];
+}
 interface Envelope<T> {
   status: "OK";
   result: T;
@@ -109,6 +127,10 @@ export function createOrganisationWrites(call: CoreCall) {
     updateGroup: (id: string, v: number, fields: Partial<GroupFields>, key: string) => run("company-groups:update", { group_id: id, expected_version: v, fields }, key),
     deactivateGroup: status("company-groups:deactivate"),
     reactivateGroup: status("company-groups:reactivate"),
+    checkReadiness: async (companyId: string) => (await call<Envelope<Readiness>>("companies:check-readiness", { company_id: companyId })).result,
+    activateCompany: async (companyId: string, key: string) => (await call<Envelope<Activated>>("companies:activate", { company_id: companyId }, key)).result,
+    openFiscalYear: async (companyId: string, fiscalYear: number, startDate: string | null, key: string) =>
+      (await call<Envelope<OpenedYear>>("fiscal-years:open", { company_id: companyId, fiscal_year: fiscalYear, start_date: startDate }, key)).result,
     createCompany: (fields: Partial<CompanyCreateFields>, firstMonth: number, groupId: string | null, validFrom: string, key: string) =>
       run("companies:create", { fields, first_month: firstMonth, group_id: groupId, valid_from: validFrom }, key),
     assignGroup: (companyId: string, groupId: string, validFrom: string, key: string) =>

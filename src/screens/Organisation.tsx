@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CoreError } from "../core/client";
 import { useAsync } from "../app/hooks";
 import { useServices } from "../app/services";
 import type { Company, CompanyGroup, DimensionType, DimensionValue, GroupMembership } from "../app/types";
 import { Empty, Loading, Problem } from "../app/ui";
 import { requireVersion, rowOf, versionOf } from "../app/version";
-import { diffOf, type CompanyCreateFields, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
+import { diffOf, type Readiness, type CompanyCreateFields, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
 
 const PARTS = [
   ["groups", "Firmakodegrupper"],
@@ -21,6 +22,8 @@ export function Organisation() {
   useEffect(() => { void permissions().then(setPerms); }, [permissions]);
   const canConfig = perms.includes("write.config");
   const canMaster = perms.includes("write.master");
+  const canActivate = perms.includes("company.activate");
+  const canPeriods = perms.includes("period.admin");
   return (
     <section>
       <h1>Organisation</h1>
@@ -30,7 +33,7 @@ export function Organisation() {
         {PARTS.map(([k, label]) => <button key={k} aria-current={part === k} onClick={() => setPart(k)}>{label}</button>)}
       </nav>
       {part === "groups" && <Groups canWrite={canConfig} />}
-      {part === "companies" && <Companies canWrite={canConfig} />}
+      {part === "companies" && <Companies canWrite={canConfig} canActivate={canActivate} canPeriods={canPeriods} />}
       {part === "profit" && <Centres role="PROFIT_CENTER" title="Profitcenter" plural="profitcentre" canWrite={canMaster} />}
       {part === "cost" && <Centres role="COST_CENTER" title="Kostcenter" plural="kostcentre" canWrite={canMaster} />}
     </section>
@@ -187,7 +190,7 @@ function GroupForm({ group, onSave, onStatus, onCancel }: {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Companies (company codes)
 // ---------------------------------------------------------------------------------------------------------------------------------
-function Companies({ canWrite }: { canWrite: boolean }) {
+function Companies({ canWrite, canActivate, canPeriods }: { canWrite: boolean; canActivate: boolean; canPeriods: boolean }) {
   const { reads, organisationWrites: w } = useServices();
   const companies = useAsync(() => reads.allCompanies(), [reads]);
   const groups = useAsync(() => reads.allCompanyGroups(true), [reads]);
@@ -222,7 +225,7 @@ function Companies({ canWrite }: { canWrite: boolean }) {
         <span className="small muted">{rows.length} firmakoder</span>
         {canWrite && !editing && !creating && <button onClick={() => { setSaved(""); setCreating(true); }}>Ny firmakode</button>}
       </div>
-      <p className="small muted">En ny firmakode oprettes som kladde med hovedbog, regnskabskalender og evt. gruppe. Den aktiveres først, når landepakken er indlæst og kurser findes (platformens kommandolinje). Land, valuta og kalender kan ikke ændres bagefter.</p>
+      <p className="small muted">En ny firmakode oprettes som kladde med hovedbog, regnskabskalender og evt. gruppe. Den aktiveres under Vedligehold, når kernens klarhedskontrol er bestået (landepakken indlæses i platformens kommandolinje). Land, valuta og kalender kan ikke ændres bagefter.</p>
       {!canWrite && <p className="small muted">Du har ikke tilladelsen write.config og kan kun se selskaberne.</p>}
       {saved && <div className="notice">{saved}</div>}
       <Problem error={loadError ?? companies.error} />
@@ -248,6 +251,15 @@ function Companies({ canWrite }: { canWrite: boolean }) {
             setSaved(`Firmakode ${editing.company_code} er flyttet til gruppen fra ${validFrom}.`);
             setEditing(null); refresh();
           }}
+        />
+      )}
+      {editing && <FiscalYears key={"y" + editing.company_id} company={editing} canOpen={canPeriods} />}
+      {editing && editing.status === "DRAFT" && (
+        <ActivateCompany
+          key={"a" + editing.company_id}
+          company={editing}
+          canActivate={canActivate}
+          onActivated={() => { setSaved(`Firmakode ${editing.company_code} er aktiveret.`); setEditing(null); companies.reload(); }}
         />
       )}
       {editing && (
@@ -280,6 +292,93 @@ function Companies({ canWrite }: { canWrite: boolean }) {
         </table>
       )}
     </>
+  );
+}
+
+/** The fiscal years of a company and the form that opens the next one (fiscal-years:open, period.admin). A company cannot be activated before one is open. */
+function FiscalYears({ company, canOpen }: { company: Company; canOpen: boolean }) {
+  const { reads, organisationWrites: w } = useServices();
+  const years = useAsync(() => reads.fiscalYears(company.company_id), [reads, company.company_id]);
+  const rows = ((years.data?.items ?? []) as { fiscal_year: number; status: string }[]);
+  const nextYear = rows.length ? Math.max(...rows.map((r) => r.fiscal_year)) + 1 : new Date().getFullYear();
+  const { f, set, busy, error, act, key } = useForm({ year: nextYear, start: "" });
+  const [done, setDone] = useState("");
+  return (
+    <FormShell
+      title={`Regnskabsår for firmakode ${company.company_code}`}
+      error={error}
+      onSubmit={() => void act(async () => {
+        const r = await w.openFiscalYear(company.company_id, f.year, f.start || null, key.current);
+        setDone(`Regnskabsår ${r.fiscal_year} er åbnet (${r.start_date} til ${r.end_date}, ${r.periods.length} perioder).`);
+        years.reload();
+        set("year", r.fiscal_year + 1);
+      })}
+      actions={<button type="submit" disabled={busy || !canOpen}>Åbn regnskabsår</button>}
+    >
+      <Problem error={years.error} />
+      <p className="small">{rows.length ? `Åbnet: ${rows.map((r) => `${r.fiscal_year} (${r.status})`).join(", ")}` : "Ingen regnskabsår er åbnet endnu."}</p>
+      {!canOpen && <p className="small muted">Du har ikke tilladelsen period.admin og kan kun se regnskabsårene.</p>}
+      {done && <p className="small">{done}</p>}
+      <div className="bar">
+        <label>Regnskabsår<input type="number" value={f.year} min={1900} max={2200} onChange={(e) => set("year", Number(e.target.value))} required style={{ width: "6rem" }} /></label>
+        <label>Startdato (kun hvis kalenderen ikke bestemmer den)<input type="date" value={f.start} onChange={(e) => set("start", e.target.value)} /></label>
+      </div>
+    </FormShell>
+  );
+}
+
+const CHECK_HELP: Record<string, string> = {
+  LEDGER: "LEDGER: virksomheden har ingen standardhovedbog",
+  FISCAL_YEAR_OPEN: "FISCAL_YEAR_OPEN: intet åbent regnskabsår (åbn et under Regnskabsår ovenfor)",
+  COMPANY_SETTING_VERSION: "COMPANY_SETTING_VERSION: ingen gældende firmaindstilling (landepakken er ikke indlæst)",
+  SERIES_ASSIGNED_JOURNAL: "SERIES_ASSIGNED_JOURNAL: ingen nummerserie til kassekladden (landepakken er ikke indlæst)",
+};
+
+/** Checks the readiness list of the core (companies:check-readiness) and activates a DRAFT company. Activation also creates the ledger chain heads and cannot be undone here. */
+function ActivateCompany({ company, canActivate, onActivated }: { company: Company; canActivate: boolean; onActivated: () => void }) {
+  const { organisationWrites: w } = useServices();
+  const { busy, error, act, key } = useForm({});
+  const [report, setReport] = useState<Readiness | null>(null);
+  const [missing, setMissing] = useState<string[] | null>(null);
+  // Not ready is an answer, not a failure: the core rejects it with one CONFIG.COMPANY_NOT_READY error per failed check.
+  const check = () => act(async () => {
+    setReport(null); setMissing(null);
+    try { setReport(await w.checkReadiness(company.company_id)); }
+    catch (e) {
+      const errs = e instanceof CoreError ? ((e.problem as { errors?: { code: string; params?: { check?: string } | null }[] } | null)?.errors ?? []) : [];
+      const failed = errs.filter((x) => x.code === "CONFIG.COMPANY_NOT_READY").map((x) => String(x.params?.check ?? ""));
+      if (!failed.length) throw e;
+      setMissing(failed);
+    }
+  });
+  const activate = () => act(async () => { await w.activateCompany(company.company_id, key.current); onActivated(); });
+  return (
+    <FormShell
+      title={`Aktivér firmakode ${company.company_code}`}
+      error={error}
+      onSubmit={() => void activate()}
+      actions={<>
+        <button type="button" onClick={() => void check()} disabled={busy}>Kontrollér klarhed</button>
+        <button type="submit" disabled={busy || !canActivate || !report?.ready}>Aktivér firmakode</button>
+      </>}
+    >
+      <p className="small muted">Kladden accepterer konfiguration men ingen bogføring. Aktivering opretter hovedbogens kæde og kan ikke fortrydes her.</p>
+      {!canActivate && <p className="small muted">Du har ikke tilladelsen company.activate og kan kun kontrollere klarheden.</p>}
+      {report && (
+        <ul className="small">
+          {report.checks.map((c) => (
+            <li key={c.check}>{c.passed ? "✓" : c.is_warning ? "!" : "✗"} {c.check}{c.detail ? ` – ${c.detail}` : ""}</li>
+          ))}
+        </ul>
+      )}
+      {missing && (
+        <div className="notice">
+          <strong>Ikke klar til aktivering. Mangler:</strong>
+          <ul className="small">{missing.map((m) => <li key={m}>{CHECK_HELP[m] ?? m}</li>)}</ul>
+        </div>
+      )}
+      {report && <p className="small">{report.ready ? "Klar til aktivering." : "Ikke klar: ret de punkter, der er markeret med ✗."}</p>}
+    </FormShell>
   );
 }
 

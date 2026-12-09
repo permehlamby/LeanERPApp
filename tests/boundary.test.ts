@@ -57,13 +57,13 @@ describe("account maintenance (the one write exception)", () => {
 describe("organisation maintenance (the second write exception)", () => {
   it("is exactly groups, company data and dimension values, with write.config and write.master", () => {
     expect([...ORGANISATION_WRITE_COMMANDS].sort()).toEqual([
-      "companies:create", "companies:update",
+      "companies:activate", "companies:create", "companies:update",
       "company-groups:create", "company-groups:deactivate", "company-groups:reactivate", "company-groups:update",
       "dimension-values:create", "dimension-values:deactivate", "dimension-values:reactivate", "dimension-values:update",
-      "group-memberships:assign",
+      "fiscal-years:open", "group-memberships:assign",
     ]);
     for (const c of ORGANISATION_WRITE_COMMANDS) {
-      const expected = c.startsWith("dimension-values:") ? "write.master" : "write.config";
+      const expected = c.startsWith("dimension-values:") ? "write.master" : c === "companies:activate" ? "company.activate" : c === "fiscal-years:open" ? "period.admin" : "write.config";
       expect(spec.paths[`/v1/${c}`].post["x-permission"], c).toBe(expected);
     }
   });

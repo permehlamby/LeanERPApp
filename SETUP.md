@@ -62,6 +62,14 @@ Kontoplanen kan oprettes og vedligeholdes i appen af brugere, hvis token har `wr
 3. Brugeren logger ud og ind igen, så tokenet får tilladelsen. Uden den er knapperne skjult, og kernen afviser kommandoerne.
 Kernen skal køre en version med `gl-accounts:create/update/deactivate/reactivate` (kernens arbejdskopi, endnu ikke committet).
 
+## Åbning af regnskabsår (period.admin)
+
+Kør `supabase/migrations/0007_fiscal_year_open.sql`, giv brugeren `period.admin` (`update public.app_user_access set permissions = permissions || array['period.admin'] where user_id = '<bruger-id>';`) og log ind igen. Vedligehold → Regnskabsår åbner et år (`fiscal-years:open`).
+
+## Aktivering af firmakode (company.activate)
+
+Kør `supabase/migrations/0006_company_activation.sql`, giv brugeren `company.activate` (`update public.app_user_access set permissions = permissions || array['company.activate'] where user_id = '<bruger-id>';`) og log ind igen. Vedligehold → Aktivér kontrollerer klarheden (read.config) og aktiverer en kladde.
+
 ## Organisation (write.config og write.master)
 Fanen Organisation viser firmakodegrupper, firmakoder, profitcentre og kostcentre og lader brugere med de rette tilladelser vedligeholde dem.
 1. Kør `supabase/migrations/0005_organisation_maintenance.sql` på app-databasen (udvider tilladelseslisten med `write.master`).
