@@ -310,7 +310,9 @@ function Centres({ role, title, plural, canWrite }: { role: "PROFIT_CENTER" | "C
     <>
       <div className="bar">
         <span className="small muted">{rows.length} {plural}</span>
-        {canWrite && type && !editing && <button onClick={() => { setSaved(""); setEditing({ value: null }); }}>Nyt {title.toLowerCase()}</button>}
+        {type && !editing && (
+          <button disabled={!canWrite} title={canWrite ? undefined : "Kræver tilladelsen write.master"} onClick={() => { setSaved(""); setEditing({ value: null }); }}>Nyt {title.toLowerCase()}</button>
+        )}
       </div>
       {!canWrite && <p className="small muted">Du har ikke tilladelsen write.master og kan kun se {plural}.</p>}
       {!types.loading && !type && <div className="notice bad">Kernen har ingen dimensionstype med rollen {role}.</div>}
