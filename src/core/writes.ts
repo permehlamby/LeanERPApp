@@ -80,6 +80,14 @@ export interface CompanyFields {
   electronic_address: string | null;
   electronic_address_scheme: string | null;
 }
+/** What a new company is created with. Country, currencies and the first month of the fiscal year are fixed once it has postings or fiscal years. */
+export interface CompanyCreateFields extends CompanyFields {
+  company_code: string;
+  country_code: string;
+  local_currency: string;
+  reporting_currency: string | null;
+}
+
 /** Fields of a dimension value (core spec 07, 6.5): a cost centre or a profit centre is a value of the dimension type with that standard role. */
 export interface ValueFields {
   dimension_type_id: string;
@@ -101,6 +109,10 @@ export function createOrganisationWrites(call: CoreCall) {
     updateGroup: (id: string, v: number, fields: Partial<GroupFields>, key: string) => run("company-groups:update", { group_id: id, expected_version: v, fields }, key),
     deactivateGroup: status("company-groups:deactivate"),
     reactivateGroup: status("company-groups:reactivate"),
+    createCompany: (fields: Partial<CompanyCreateFields>, firstMonth: number, groupId: string | null, validFrom: string, key: string) =>
+      run("companies:create", { fields, first_month: firstMonth, group_id: groupId, valid_from: validFrom }, key),
+    assignGroup: (companyId: string, groupId: string, validFrom: string, key: string) =>
+      run("group-memberships:assign", { company_id: companyId, group_id: groupId, valid_from: validFrom }, key),
     updateCompany: (id: string, v: number, fields: Partial<CompanyFields>, key: string) => run("companies:update", { company_id: id, expected_version: v, fields }, key),
     createValue: (fields: Partial<ValueFields>, key: string) => run("dimension-values:create", { fields }, key),
     updateValue: (id: string, v: number, fields: Partial<ValueFields>, key: string) =>

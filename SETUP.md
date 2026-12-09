@@ -66,5 +66,5 @@ Kernen skal køre en version med `gl-accounts:create/update/deactivate/reactivat
 Fanen Organisation viser firmakodegrupper, firmakoder, profitcentre og kostcentre og lader brugere med de rette tilladelser vedligeholde dem.
 1. Kør `supabase/migrations/0005_organisation_maintenance.sql` på app-databasen (udvider tilladelseslisten med `write.master`).
 2. Grupper og firmakodedata kræver `write.config` (se Kontovedligehold). Profit- og kostcentre kræver `write.master`: `update public.app_user_access set permissions = permissions || array['write.master'] where user_id = '<bruger-id>';`
-3. Brugeren logger ud og ind igen. Nye firmakoder oprettes ikke i appen, men med platformens kommandolinje.
-Kernen skal køre en version med `company-groups:*` og `companies:update` og have kørt migration 0083 (`financecore-platform db migrate`).
+3. Brugeren logger ud og ind igen. Nye firmakoder kan oprettes i appen (som kladde, med hovedbog, kalender og evt. gruppe) og flyttes mellem grupper. Landepakke og aktivering sker stadig med platformens kommandolinje.
+Kernen skal køre en version med `company-groups:*`, `companies:create/update` og `group-memberships:assign` og have kørt migration 0083 (`financecore-platform db migrate`).

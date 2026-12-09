@@ -4,7 +4,7 @@ import { useServices } from "../app/services";
 import type { Company, CompanyGroup, DimensionType, DimensionValue, GroupMembership } from "../app/types";
 import { Empty, Loading, Problem } from "../app/ui";
 import { requireVersion, rowOf, versionOf } from "../app/version";
-import { diffOf, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
+import { diffOf, type CompanyCreateFields, type CompanyFields, type GroupFields, type ValueFields } from "../core/writes";
 
 const PARTS = [
   ["groups", "Firmakodegrupper"],
@@ -193,15 +193,20 @@ function Companies({ canWrite }: { canWrite: boolean }) {
   const groups = useAsync(() => reads.allCompanyGroups(true), [reads]);
   const members = useAsync(() => reads.allGroupMemberships(), [reads]);
   const [editing, setEditing] = useState<Company | null>(null);
+  const [creating, setCreating] = useState(false);
   const [loadError, setLoadError] = useState<unknown>();
   const [saved, setSaved] = useState("");
   const rows = useMemo(() => [...((companies.data ?? []) as Company[])].sort((a, b) => a.company_code.localeCompare(b.company_code)), [companies.data]);
   const groupName = useMemo(() => new Map(((groups.data ?? []) as CompanyGroup[]).map((g) => [g.group_id, g.group_code])), [groups.data]);
   const today = new Date().toISOString().slice(0, 10);
+  const membershipOf = (c: Company) =>
+    ((members.data ?? []) as GroupMembership[]).find((x) => x.company_id === c.company_id && x.valid_from <= today && (!x.valid_to || x.valid_to > today));
   const groupOf = (c: Company) => {
-    const m = ((members.data ?? []) as GroupMembership[]).find((x) => x.company_id === c.company_id && x.valid_from <= today && (!x.valid_to || x.valid_to > today));
+    const m = membershipOf(c);
     return m ? groupName.get(m.group_id) ?? m.group_id : "";
   };
+  const activeGroups = ((groups.data ?? []) as CompanyGroup[]).filter((g) => g.active !== false);
+  const refresh = () => { companies.reload(); members.reload(); };
 
   const open = async (c: Company) => {
     setLoadError(undefined); setSaved("");
@@ -213,10 +218,38 @@ function Companies({ canWrite }: { canWrite: boolean }) {
 
   return (
     <>
-      <p className="small muted">Et nyt selskab oprettes ikke her, men med platformens kommandolinje (ledger, kalender, gruppemedlemskab og indstillinger følger med). Her vedligeholdes selskabets navn, registrerings- og e-fakturaoplysninger. Land, valuta og kalender kan ikke ændres.</p>
+      <div className="bar">
+        <span className="small muted">{rows.length} firmakoder</span>
+        {canWrite && !editing && !creating && <button onClick={() => { setSaved(""); setCreating(true); }}>Ny firmakode</button>}
+      </div>
+      <p className="small muted">En ny firmakode oprettes som kladde med hovedbog, regnskabskalender og evt. gruppe. Den aktiveres først, når landepakken er indlæst og kurser findes (platformens kommandolinje). Land, valuta og kalender kan ikke ændres bagefter.</p>
       {!canWrite && <p className="small muted">Du har ikke tilladelsen write.config og kan kun se selskaberne.</p>}
       {saved && <div className="notice">{saved}</div>}
       <Problem error={loadError ?? companies.error} />
+      {creating && (
+        <NewCompanyForm
+          groups={activeGroups}
+          onCancel={() => setCreating(false)}
+          onSave={async (fields, firstMonth, groupId, validFrom, key) => {
+            await w.createCompany(fields, firstMonth, groupId, validFrom, key);
+            setSaved(`Firmakode ${fields.company_code} er oprettet som kladde.`);
+            setCreating(false); refresh();
+          }}
+        />
+      )}
+      {editing && (
+        <AssignGroup
+          key={"g" + editing.company_id}
+          company={editing}
+          groups={activeGroups}
+          currentGroupId={membershipOf(editing)?.group_id ?? null}
+          onAssign={async (groupId, validFrom, key) => {
+            await w.assignGroup(editing.company_id, groupId, validFrom, key);
+            setSaved(`Firmakode ${editing.company_code} er flyttet til gruppen fra ${validFrom}.`);
+            setEditing(null); refresh();
+          }}
+        />
+      )}
       {editing && (
         <CompanyForm
           key={editing.company_id}
@@ -247,6 +280,89 @@ function Companies({ canWrite }: { canWrite: boolean }) {
         </table>
       )}
     </>
+  );
+}
+
+function NewCompanyForm({ groups, onSave, onCancel }: {
+  groups: CompanyGroup[];
+  onSave: (fields: Partial<CompanyCreateFields>, firstMonth: number, groupId: string | null, validFrom: string, key: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const { f, set, busy, error, act, key } = useForm({
+    company_code: "", legal_name: "", country_code: "DK", local_currency: "DKK", reporting_currency: "", legal_registration_id: "", electronic_address: "",
+    first_month: 1, group_id: "", valid_from: new Date().toISOString().slice(0, 10),
+  });
+  const fields = (): Partial<CompanyCreateFields> => ({
+    company_code: f.company_code.trim(), legal_name: f.legal_name.trim(), country_code: f.country_code, local_currency: f.local_currency,
+    ...(f.reporting_currency ? { reporting_currency: f.reporting_currency } : {}),
+    ...(f.legal_registration_id.trim() ? { legal_registration_id: f.legal_registration_id.trim() } : {}),
+    ...(f.electronic_address.trim() ? { electronic_address: f.electronic_address.trim() } : {}),
+  });
+  return (
+    <FormShell
+      title="Ny firmakode"
+      error={error}
+      onSubmit={() => void act(() => onSave(fields(), f.first_month, f.group_id || null, f.valid_from, key.current))}
+      actions={<>
+        <button type="submit" disabled={busy}>Opret firmakode</button>
+        <button type="button" className="link" onClick={onCancel} disabled={busy}>Annullér</button>
+      </>}
+    >
+      <div className="bar">
+        <label>Firmakode<input value={f.company_code} maxLength={50} onChange={(e) => set("company_code", e.target.value)} required /></label>
+        <label>Juridisk navn<input value={f.legal_name} maxLength={200} onChange={(e) => set("legal_name", e.target.value)} required style={{ width: "24rem" }} /></label>
+        <label>Land<input value={f.country_code} maxLength={2} style={{ width: "4rem" }} onChange={(e) => set("country_code", e.target.value.toUpperCase())} required /></label>
+        <label>Lokal valuta<input value={f.local_currency} maxLength={3} style={{ width: "5rem" }} onChange={(e) => set("local_currency", e.target.value.toUpperCase())} required /></label>
+        <label>Rapporteringsvaluta<input value={f.reporting_currency} maxLength={3} placeholder="Ingen" style={{ width: "6rem" }} onChange={(e) => set("reporting_currency", e.target.value.toUpperCase())} /></label>
+      </div>
+      <div className="bar">
+        <label>Regnskabsårets første måned
+          <select value={f.first_month} onChange={(e) => set("first_month", Number(e.target.value))}>
+            {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{new Date(2000, i, 1).toLocaleString("da-DK", { month: "long" })}</option>)}
+          </select>
+        </label>
+        <label>Gruppe
+          <select value={f.group_id} onChange={(e) => set("group_id", e.target.value)}>
+            <option value="">Ingen</option>
+            {groups.map((g) => <option key={g.group_id} value={g.group_id}>{g.group_code} {g.name}</option>)}
+          </select>
+        </label>
+        <label>Medlem fra<input type="date" value={f.valid_from} onChange={(e) => set("valid_from", e.target.value)} required /></label>
+        <label>Registreringsnr. (CVR)<input value={f.legal_registration_id} maxLength={50} onChange={(e) => set("legal_registration_id", e.target.value)} /></label>
+        <label>Elektronisk adresse<input value={f.electronic_address} maxLength={100} onChange={(e) => set("electronic_address", e.target.value)} /></label>
+      </div>
+      <p className="small muted">Valutaerne skal være slået til for tenanten. Kernen afviser en ukendt kode, et land der ikke findes, eller en firmakode der allerede bruges.</p>
+    </FormShell>
+  );
+}
+
+/** Moves a company to a group from a date: the membership in force ends that day and the new one starts (a company is in one group at a time). */
+function AssignGroup({ company, groups, currentGroupId, onAssign }: {
+  company: Company;
+  groups: CompanyGroup[];
+  currentGroupId: string | null;
+  onAssign: (groupId: string, validFrom: string, key: string) => Promise<void>;
+}) {
+  const { f, set, busy, error, act, key } = useForm({ group_id: "", valid_from: new Date().toISOString().slice(0, 10) });
+  const current = groups.find((g) => g.group_id === currentGroupId);
+  return (
+    <FormShell
+      title={`Gruppe for firmakode ${company.company_code}`}
+      error={error}
+      onSubmit={() => void act(() => onAssign(f.group_id, f.valid_from, key.current))}
+      actions={<button type="submit" disabled={busy || !f.group_id || f.group_id === currentGroupId}>Flyt til gruppe</button>}
+    >
+      <div className="bar">
+        <span className="small">Nuværende gruppe: {current ? `${current.group_code} ${current.name}` : currentGroupId ? "en inaktiv gruppe" : "ingen"}</span>
+        <label>Ny gruppe
+          <select value={f.group_id} onChange={(e) => set("group_id", e.target.value)}>
+            <option value="">Vælg gruppe</option>
+            {groups.map((g) => <option key={g.group_id} value={g.group_id}>{g.group_code} {g.name}</option>)}
+          </select>
+        </label>
+        <label>Fra dato<input type="date" value={f.valid_from} onChange={(e) => set("valid_from", e.target.value)} required /></label>
+      </div>
+    </FormShell>
   );
 }
 
