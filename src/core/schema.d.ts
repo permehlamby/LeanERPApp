@@ -5671,6 +5671,12 @@ export interface components {
             currency_tc: string;
             amounts: components["schemas"]["Amounts"];
             running_balance: components["schemas"]["Amounts"];
+            /** Format: uuid */
+            tax_code_id?: string | null;
+            /** Format: uuid */
+            cost_center_id?: string | null;
+            /** Format: uuid */
+            profit_center_id?: string | null;
         };
         AccountLedgerRequest: {
             /** Format: uuid */

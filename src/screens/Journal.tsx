@@ -35,7 +35,7 @@ export function Journal() {
   useEffect(() => setSelected(null), [company.company_id]);
 
   return (
-    <section>
+    <section className="journal">
       <h1>Kassekladde</h1>
       <p className="muted">Kladder gemmes i appen og bogføres som ét samlet bilag i kernen, i dit eget navn.</p>
       <div className="split" style={{ marginTop: "1.5rem" }}>
@@ -331,7 +331,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
           <button className="link" onClick={() => { const d = [...DEFAULT_COLUMNS]; setChosen(d); saveColumns(d); }}>Standard</button>
         </div>
       </details>
-      <table>
+      <div className="lines-wrap"><table className="lines">
         <thead><tr><th style={{ width: "22%" }}>Konto</th>{shown.map((c) => <th key={c.id}>{c.label}</th>)}<th className="num">Debet</th><th className="num">Kredit</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => {
@@ -387,7 +387,7 @@ function Editor({ batchId, onChanged, onSelect }: { batchId: string | null; onCh
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       {!readOnly && <p><button className="secondary" onClick={() => setRows((rs) => [...rs, emptyRow()])}>Tilføj linje</button></p>}
 
       {taxIsGenerated ? (

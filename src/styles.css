@@ -66,3 +66,21 @@ td input, td select { width: 100%; }
 .picker li.muted { cursor: default; }
 .balance.ok { color: var(--blue-green); }
 .balance.off { color: var(--danger); font-weight: 700; }
+
+/* Kassekladde: use the width, tighter frames and gaps, larger input fields on the lines. */
+main:has(.journal) { max-width: none; padding: 1rem 1.25rem; }
+.journal .split { grid-template-columns: 210px minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem !important; }
+.journal .bar { gap: 0.6rem; margin: 0.6rem 0; }
+.journal .bar label { gap: 0.15rem; }
+.journal .notice { padding: 0.4rem 0.7rem; margin: 0.6rem 0; }
+.journal p { margin: 0.4rem 0; }
+.lines-wrap { overflow-x: auto; }
+.lines { min-width: 100%; }
+.lines th { padding: 0.35rem 0.3rem; }
+.lines td { padding: 0.2rem 0.3rem; }
+.lines td input, .lines td select { padding: 0.4rem 0.5rem; font-size: 1rem; min-height: 2.15rem; }
+.lines td input[type="date"] { min-width: 9.5rem; }
+.lines td select { min-width: 9rem; }
+.lines td input:not([type]), .lines td input[type="text"] { min-width: 12rem; }
+.lines td input.num { min-width: 7.5rem; }
+.lines td .picker input { min-width: 13rem; }

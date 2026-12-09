@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServices } from "../app/services";
 import { useCompany } from "../app/company";
 import { useAsync } from "../app/hooks";
 import { usePages } from "../app/pages";
 import { Empty, Loading, Problem, todayIso, yearStartIso } from "../app/ui";
 import { fmtAmount } from "../journal/decimal-ui";
+import type { DimensionValue, TaxCode } from "../app/types";
+import { EMPTY_FILTER, NONE, SORT_KEYS, SORT_LABEL, distinct, isFiltered, matches, sortRows, type LedgerFilter, type LedgerRow, type SortKey } from "./ledger-view";
 
 type View = "documents" | "ledger";
 
@@ -100,7 +102,15 @@ function Ledger({ initialAccountId }: { initialAccountId: string | null }) {
   const [accountId, setAccountId] = useState(initialAccountId ?? "");
   const [from, setFrom] = useState(yearStartIso());
   const [to, setTo] = useState(todayIso());
+  const [filter, setFilter] = useState<LedgerFilter>(EMPTY_FILTER);
+  const [sortKey, setSortKey] = useState<SortKey>("date");
+  const [descending, setDescending] = useState(false);
   useEffect(() => { if (initialAccountId) setAccountId(initialAccountId); }, [initialAccountId]);
+
+  const taxCodesQ = useAsync(() => reads.allTaxCodes(company.company_id), [reads, company.company_id]);
+  const valuesQ = useAsync(() => reads.allDimensionValues(true), [reads]);
+  const taxName = useMemo(() => new Map(((taxCodesQ.data ?? []) as TaxCode[]).map((t) => [t.tax_code_id, t.code])), [taxCodesQ.data]);
+  const valueName = useMemo(() => new Map(((valuesQ.data ?? []) as DimensionValue[]).map((v) => [v.dimension_value_id, v.value_code])), [valuesQ.data]);
 
   const pages = usePages(
     (cursor) => reads.accountLedger({ company_id: company.company_id, account_id: accountId, from_date: from, to_date: to, limit: 200, cursor }).then((r) => ({ items: r.lines, page: r.page, r })),
@@ -108,6 +118,23 @@ function Ledger({ initialAccountId }: { initialAccountId: string | null }) {
     accountId !== "",
   );
   const head = (pages.first as unknown as { r?: { opening_balance: { lc: string }; closing_balance: { lc: string } } } | undefined)?.r;
+
+  const rows: LedgerRow[] = useMemo(() => pages.items.map((line) => ({
+    line,
+    taxCode: line.tax_code_id ? taxName.get(line.tax_code_id) ?? line.tax_code_id.slice(0, 8) : "",
+    costCentre: line.cost_center_id ? valueName.get(line.cost_center_id) ?? line.cost_center_id.slice(0, 8) : "",
+    profitCentre: line.profit_center_id ? valueName.get(line.profit_center_id) ?? line.profit_center_id.slice(0, 8) : "",
+  })), [pages.items, taxName, valueName]);
+  const shown = useMemo(() => sortRows(rows.filter((r) => matches(r, filter)), sortKey, descending), [rows, filter, sortKey, descending]);
+  const set = <K extends keyof LedgerFilter>(k: K, v: LedgerFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
+  const opts = (pick: (r: LedgerRow) => string, none: boolean) => (
+    <>
+      <option value="">Alle</option>
+      {none && <option value={NONE}>Ingen</option>}
+      {distinct(rows.map(pick)).map((v) => <option key={v} value={v}>{v}</option>)}
+    </>
+  );
+  const sums = useMemo(() => shown.reduce((s, r) => s + Number(r.line.amounts.lc), 0), [shown]);
 
   return (
     <>
@@ -127,15 +154,49 @@ function Ledger({ initialAccountId }: { initialAccountId: string | null }) {
       {accountId && !pages.loading && !pages.error && (
         <>
           <p><strong>{label(accountId)}</strong>. Primo {fmtAmount(head?.opening_balance.lc)}, ultimo {fmtAmount(head?.closing_balance.lc)} (lokal valuta).</p>
+          <div className="bar">
+            <label style={{ flex: "1 1 14rem" }}>Søg
+              <input type="search" value={filter.search} placeholder="Tekst, bilag, momskode, kostcenter, profitcenter, beløb" onChange={(e) => set("search", e.target.value)} />
+            </label>
+            <label>Bilagstype<select value={filter.documentType} onChange={(e) => set("documentType", e.target.value)}>{opts((r) => r.line.document_type, false)}</select></label>
+            <label>Linjetype<select value={filter.lineType} onChange={(e) => set("lineType", e.target.value)}>{opts((r) => r.line.line_type, false)}</select></label>
+            <label>Momskode<select value={filter.taxCode} onChange={(e) => set("taxCode", e.target.value)}>{opts((r) => r.taxCode, true)}</select></label>
+            <label>Kostcenter<select value={filter.costCentre} onChange={(e) => set("costCentre", e.target.value)}>{opts((r) => r.costCentre, true)}</select></label>
+            <label>Profitcenter<select value={filter.profitCentre} onChange={(e) => set("profitCentre", e.target.value)}>{opts((r) => r.profitCentre, true)}</select></label>
+            <label>Retning
+              <select value={filter.direction} onChange={(e) => set("direction", e.target.value as LedgerFilter["direction"])}>
+                <option value="">Debet og kredit</option><option value="DEBIT">Kun debet</option><option value="CREDIT">Kun kredit</option>
+              </select>
+            </label>
+            <label>Sortér efter
+              <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)}>
+                {SORT_KEYS.map((k) => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
+              </select>
+            </label>
+            <label>Rækkefølge
+              <select value={descending ? "desc" : "asc"} onChange={(e) => setDescending(e.target.value === "desc")}>
+                <option value="asc">Stigende</option><option value="desc">Faldende</option>
+              </select>
+            </label>
+            {isFiltered(filter) && <button className="link" onClick={() => setFilter(EMPTY_FILTER)}>Nulstil filtre</button>}
+          </div>
+          <p className="small muted">
+            {shown.length} af {rows.length} indlæste linjer{isFiltered(filter) ? `, sum ${fmtAmount(sums.toFixed(2))} (lokal)` : ""}.
+            {pages.hasMore && " Søgning og filtre gælder de indlæste linjer: tryk Vis flere for resten."}
+            {sortKey !== "date" && " Saldoen er kontoens løbende saldo og læses kun rigtigt i datorækkefølge."}
+          </p>
           <table>
-            <thead><tr><th>Dato</th><th>Bilag</th><th>Type</th><th>Tekst</th><th className="num">Beløb (valuta)</th><th className="num">Beløb (lokal)</th><th className="num">Saldo (lokal)</th></tr></thead>
+            <thead><tr><th>Dato</th><th>Bilag</th><th>Type</th><th>Tekst</th><th>Momskode</th><th>Kostcenter</th><th>Profitcenter</th><th className="num">Beløb (valuta)</th><th className="num">Beløb (lokal)</th><th className="num">Saldo (lokal)</th></tr></thead>
             <tbody>
-              {pages.items.map((l) => (
+              {shown.map(({ line: l, taxCode, costCentre, profitCentre }) => (
                 <tr key={`${l.document_id}-${l.line_no}`}>
                   <td>{l.posting_date}</td>
                   <td>{l.document_number}</td>
-                  <td>{l.document_type}</td>
+                  <td>{l.document_type}{l.line_type !== "BASE" ? ` ${l.line_type}` : ""}</td>
                   <td>{l.line_text ?? ""}</td>
+                  <td>{taxCode}</td>
+                  <td>{costCentre}</td>
+                  <td>{profitCentre}</td>
                   <td className="num">{fmtAmount(l.amount_tc)} {l.currency_tc}</td>
                   <td className="num">{fmtAmount(l.amounts.lc)}</td>
                   <td className="num">{fmtAmount(l.running_balance.lc)}</td>
@@ -143,7 +204,8 @@ function Ledger({ initialAccountId }: { initialAccountId: string | null }) {
               ))}
             </tbody>
           </table>
-          {!pages.items.length && <Empty>Ingen posteringer i perioden.</Empty>}
+          {!rows.length && <Empty>Ingen posteringer i perioden.</Empty>}
+          {rows.length > 0 && !shown.length && <Empty>Ingen linjer matcher søgning og filtre.</Empty>}
           {pages.hasMore && <p><button className="secondary" onClick={pages.more} disabled={pages.moreBusy}>Vis flere</button></p>}
         </>
       )}
