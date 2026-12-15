@@ -40,6 +40,7 @@ h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; font-
 .top .spacer { flex: 1; }
 .nav { display: flex; gap: 0.25rem; padding: 0 2rem; border-bottom: 1px solid var(--blue-green-20); background: var(--surface); }
 .nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.8rem 1rem; font: inherit; cursor: pointer; color: var(--ash); }
+.nav-group { display: none; }
 .nav button[aria-current="true"] { border-bottom-color: var(--blue-green); color: var(--anthracite); font-weight: 700; }
 main { padding: 2rem; max-width: 1280px; }
 .bar { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1.25rem 0; }
@@ -164,3 +165,20 @@ html[data-theme="fo"] .notice.bad { background: #fde7e9; border-left-color: #a42
 html[data-theme="fo"] .list button.item[aria-current="true"] { background: #deecf9; }
 html[data-theme="fo"] .tabs { border-color: #8a8886; }
 html[data-theme="fo"] .tabs button[aria-pressed="true"] { background: #0078d4; }
+
+/* Layout: sidenavigation i Fiori og F&O */
+html[data-theme="fiori"] .body, html[data-theme="fo"] .body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; min-height: calc(100vh - 3.5rem); }
+html[data-theme="fiori"] .nav, html[data-theme="fo"] .nav { flex-direction: column; gap: 0; padding: 0.75rem 0; border-bottom: 0; border-right: 1px solid #d9d9d9; height: 100%; min-height: inherit; }
+html[data-theme="fiori"] .nav button, html[data-theme="fo"] .nav button { text-align: left; border-bottom: 0; border-left: 3px solid transparent; padding: 0.6rem 1.25rem; width: 100%; }
+html[data-theme="fiori"] .nav button[aria-current="true"] { background: #e5f0fa; border-left-color: #0a6ed1; }
+html[data-theme="fo"] .nav button[aria-current="true"] { background: #deecf9; border-left-color: #0078d4; }
+html[data-theme="fiori"] .nav button:hover, html[data-theme="fo"] .nav button:hover { background: #f5f6f7; }
+html[data-theme="fiori"] .nav-group, html[data-theme="fo"] .nav-group { display: block; padding: 0.9rem 1.25rem 0.3rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #6a6d70; }
+html[data-theme="fo"] .nav { padding-top: 0.25rem; background: #faf9f8; border-right-color: #c8c6c4; }
+html[data-theme="fo"] .nav button { padding: 0.45rem 1.25rem; }
+@media (max-width: 800px) {
+  html[data-theme="fiori"] .body, html[data-theme="fo"] .body { grid-template-columns: 1fr; }
+  html[data-theme="fiori"] .nav, html[data-theme="fo"] .nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #d9d9d9; padding: 0; min-height: 0; }
+  html[data-theme="fiori"] .nav-group, html[data-theme="fo"] .nav-group { display: none; }
+  html[data-theme="fiori"] .nav button, html[data-theme="fo"] .nav button { width: auto; }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "../supabase";
 import { ServicesProvider, useServices } from "./services";
@@ -66,6 +66,8 @@ const TABS = [
   ["org", "Organisation"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+// Gruppeoverskrifter vises kun i temaer med sidenavigation.
+const GROUP_START: Partial<Record<Tab, string>> = { accounts: "Hovedbog", arap: "Debitor og kreditor", org: "Opsætning" };
 
 function Shell() {
   const { reads, userEmail } = useServices();
@@ -95,8 +97,14 @@ function Shell() {
         <span className="small muted">{userEmail}</span>
         <button className="secondary" onClick={() => supabase.auth.signOut()}>Log ud</button>
       </header>
+      <div className="body">
       <nav className="nav" aria-label="Hovedmenu">
-        {TABS.map(([k, label]) => <button key={k} aria-current={tab === k} onClick={() => setTab(k)}>{label}</button>)}
+        {TABS.map(([k, label]) => (
+          <Fragment key={k}>
+            {GROUP_START[k] && <span className="nav-group">{GROUP_START[k]}</span>}
+            <button aria-current={tab === k} onClick={() => setTab(k)}>{label}</button>
+          </Fragment>
+        ))}
       </nav>
       <main>
         <Loading on={companies.loading} />
@@ -108,6 +116,7 @@ function Shell() {
           </CompanyProvider>
         )}
       </main>
+      </div>
     </>
   );
 }
