@@ -30,6 +30,8 @@ export const READ_COMMANDS = [
   "companies:get",
   "group-memberships:list",
   "companies:check-readiness",
+  // Posting screen: one document with its lines, clearings and reversal (read.ledger).
+  "documents:get-context",
 ] as const;
 
 export const POST_COMMANDS = ["journal-documents:post"] as const;
@@ -63,15 +65,20 @@ export const ORGANISATION_WRITE_COMMANDS = [
 ] as const;
 
 // Clearing of open items (clearing.post), a third deliberate exception requested by the owner of the core (2026-12-15): ONLY clearings:post, to allocate an
-// incoming payment (or any credit item) against one or more open items of a debtor or creditor, in full or in part. clearings:reset stays out.
-export const CLEARING_COMMANDS = ["clearings:post"] as const;
+// incoming payment (or any credit item) against one or more open items of a debtor or creditor, in full or in part, and clearings:reset to undo such a clearing (clearing.reset).
+export const CLEARING_COMMANDS = ["clearings:post", "clearings:reset"] as const;
+
+// Reversal of a posted document (journal.reverse), a fourth deliberate exception (2026-12-15, same owner): ONLY journal-documents:reverse, reason CORRECTION or ERROR.
+// journal-documents:change-open-fields and the other reversal commands stay out.
+export const REVERSAL_COMMANDS = ["journal-documents:reverse"] as const;
 
 export type ReadCommand = (typeof READ_COMMANDS)[number];
 export type PostCommand = (typeof POST_COMMANDS)[number];
 export type AccountWriteCommand = (typeof ACCOUNT_WRITE_COMMANDS)[number];
 export type OrganisationWriteCommand = (typeof ORGANISATION_WRITE_COMMANDS)[number];
+export type ReversalCommand = (typeof REVERSAL_COMMANDS)[number];
 export type ClearingCommand = (typeof CLEARING_COMMANDS)[number];
-export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand | OrganisationWriteCommand | ClearingCommand;
+export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand | OrganisationWriteCommand | ClearingCommand | ReversalCommand;
 
-const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS]);
+const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS, ...REVERSAL_COMMANDS]);
 export const isAllowed = (c: string): c is AllowedCommand => ALL.has(c);

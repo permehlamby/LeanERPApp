@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS, CLEARING_COMMANDS } from "../src/core/allowlist";
+import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS, CLEARING_COMMANDS, REVERSAL_COMMANDS } from "../src/core/allowlist";
 import { changedFields, diffOf, permissionsOf } from "../src/core/writes";
 
 const spec = JSON.parse(readFileSync("contract/openapi.json", "utf8"));
@@ -13,7 +13,7 @@ const walk = (d: string): string[] =>
 
 describe("boundary to the core", () => {
   it("every allowed command exists in the contract", () => {
-    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
+    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS, ...REVERSAL_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
   });
 
   it("read commands need read.*; only journal-documents:post needs journal.post", () => {
@@ -73,8 +73,13 @@ describe("organisation maintenance (the second write exception)", () => {
 });
 
 describe("clearing (the third write exception)", () => {
-  it("is exactly clearings:post and it needs clearing.post", () => {
-    expect([...CLEARING_COMMANDS]).toEqual(["clearings:post"]);
+  it("is exactly clearings:post and clearings:reset, with clearing.post and clearing.reset", () => {
+    expect([...CLEARING_COMMANDS]).toEqual(["clearings:post", "clearings:reset"]);
     expect(spec.paths["/v1/clearings:post"].post["x-permission"]).toBe("clearing.post");
+    expect(spec.paths["/v1/clearings:reset"].post["x-permission"]).toBe("clearing.reset");
+  });
+  it("reversal of a document is exactly journal-documents:reverse with journal.reverse", () => {
+    expect([...REVERSAL_COMMANDS]).toEqual(["journal-documents:reverse"]);
+    expect(spec.paths["/v1/journal-documents:reverse"].post["x-permission"]).toBe("journal.reverse");
   });
 });

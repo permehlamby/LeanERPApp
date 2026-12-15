@@ -74,6 +74,9 @@ export function createReads(call: CoreCall) {
     trialBalance: (req: S["TrialBalanceRequest"]) => read<S["TrialBalanceResult"]>("trial-balances:query", req),
     balances: (req: S["BalancesRequest"]) => read<S["BalancesResult"]>("balances:query", req),
 
+    /** One document with lines, clearings and reversal. */
+    documentContext: (req: S["DocumentContextRequest"]) => read<S["DocumentContextResult"]>("documents:get-context", req),
+
     /** AR / AP: open items, partner balances and aging. Set account_id to the control account of AR or AP. */
     openItems: (req: S["OpenItemsRequest"]) => read<S["OpenItemsResult"]>("open-items:query", req),
     partnerBalances: (req: S["PartnerBalancesRequest"]) => read<S["PartnerBalancesResult"]>("partner-balances:query", req),

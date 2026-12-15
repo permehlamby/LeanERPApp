@@ -113,7 +113,7 @@ describe("core client and reads", () => {
   it("refuses a command outside the allowlist and a post without a key", async () => {
     const f = vi.fn();
     const call = createCoreClient({ baseUrl: "https://core.test", getToken: async () => "t", fetchImpl: f as never });
-    await expect(call("journal-documents:reverse" as never, {})).rejects.toThrow(/not allowed/);
+    await expect(call("journal-documents:change-open-fields" as never, {})).rejects.toThrow(/not allowed/);
     await expect(call("journal-documents:post", {})).rejects.toThrow(/idempotency/i);
     expect(f).not.toHaveBeenCalled();
   });

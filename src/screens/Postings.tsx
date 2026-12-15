@@ -6,6 +6,7 @@ import { usePages } from "../app/pages";
 import { Empty, Loading, Problem, todayIso, yearStartIso } from "../app/ui";
 import { fmtAmount } from "../journal/decimal-ui";
 import type { DimensionValue, TaxCode } from "../app/types";
+import { DocumentActions } from "./DocumentActions";
 import { EMPTY_FILTER, NONE, SORT_KEYS, SORT_LABEL, distinct, isFiltered, matches, sortRows, type LedgerFilter, type LedgerRow, type SortKey } from "./ledger-view";
 
 type View = "documents" | "ledger";
@@ -38,7 +39,8 @@ function Documents() {
     (cursor) => reads.journalDocuments({ company_id: company.company_id, posting_date_from: from, posting_date_to: to, include_lines: false, limit: 100, cursor }),
     [reads, company.company_id, from, to],
   );
-  const detail = useAsync(() => reads.journalDocument({ document_id: open!, include_lines: true }), [reads, open], open !== null);
+  const detail = useAsync(() => reads.documentContext({ document_id: open!, include: ["lines", "clearings", "reversal"] }), [reads, open], open !== null);
+  const changed = () => { detail.reload(); pages.reload(); };
 
   return (
     <>
@@ -90,6 +92,7 @@ function Documents() {
               </tbody>
             </table>
           )}
+          {detail.data && <DocumentActions ctx={detail.data} onChanged={changed} />}
         </div>
       )}
     </>

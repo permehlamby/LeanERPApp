@@ -200,6 +200,23 @@ export function createClearingWrites(call: CoreCall) {
 }
 export type ClearingWrites = ReturnType<typeof createClearingWrites>;
 
+/** Reasons an external caller may give for a reversal or a reset (core spec 06, 5.3 and 7.1). */
+export const REVERSE_REASONS = [["CORRECTION", "Rettelse"], ["ERROR", "Fejl"]] as const;
+
+export interface Reversed { document_id: string; document_number?: string | null }
+export interface ResetDone { clearing_id: string; clearing_date: string; document_number?: string | null }
+
+/** Reversal of a document (journal.reverse) and reset of a clearing (clearing.reset). One idempotency key per submitted form. */
+export function createReversalWrites(call: CoreCall) {
+  return {
+    reverseDocument: async (documentId: string, reversalDate: string | null, reasonCode: string, reasonText: string | null, key: string) =>
+      (await call<Envelope<Reversed>>("journal-documents:reverse", { document_id: documentId, reversal_date: reversalDate, reason_code: reasonCode, reason_text: reasonText }, key)).result,
+    resetClearing: async (companyId: string, clearingId: string, clearingDate: string, reasonCode: string, reasonText: string | null, key: string) =>
+      (await call<Envelope<ResetDone>>("clearings:reset", { company_id: companyId, clearing_id: clearingId, clearing_date: clearingDate, reason_code: reasonCode, reason_text: reasonText }, key)).result,
+  };
+}
+export type ReversalWrites = ReturnType<typeof createReversalWrites>;
+
 /** Generic form of changedFields: only what differs from the current row. */
 export function diffOf<T extends object>(current: T, next: T): Partial<T> {
   const out: Partial<T> = {};

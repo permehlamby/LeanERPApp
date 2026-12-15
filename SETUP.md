@@ -84,3 +84,7 @@ Kør `supabase/migrations/0008_company_copy_setup.sql`, giv brugeren `company.co
 ## Udligning af åbne poster (clearing.post)
 
 Kør `supabase/migrations/0009_clearing.sql`, giv brugeren `clearing.post` (`update public.app_user_access set permissions = permissions || array['clearing.post'] where user_id = '<bruger-id>' and app_code = 'finance-ui';`) og log ind igen. Kør 0009 efter orders_0003 (constraintet deles af alle fire apps). Debitorer og kreditorer → Udlign: vælg partner, markér betaling og fakturaer, fordel automatisk eller ret beløbene, og udlign helt eller delvist.
+
+## Tilbageførsel af bilag og udligning (journal.reverse, clearing.reset)
+
+Kør `supabase/migrations/0010_reversal.sql` efter 0009, giv brugeren `journal.reverse` og `clearing.reset` (se kommentaren i filen) og log ind igen. Posteringer → Bilag → vælg et bilag: «Tilbagefør bilag» og «Ophæv udligning». Et bilag med udlignede linjer kan først tilbageføres, når udligningen er ophævet.
