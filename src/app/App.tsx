@@ -12,6 +12,7 @@ import { ArAp } from "../screens/ArAp";
 import { TrialBalance } from "../screens/TrialBalance";
 import { Journal } from "../screens/Journal";
 import { Organisation } from "../screens/Organisation";
+import { ThemeSwitch } from "./ThemeSwitch";
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -90,6 +91,7 @@ function Shell() {
           </select>
         </label>
         <span className="spacer" />
+        <ThemeSwitch />
         <span className="small muted">{userEmail}</span>
         <button className="secondary" onClick={() => supabase.auth.signOut()}>Log ud</button>
       </header>
