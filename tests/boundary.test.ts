@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS } from "../src/core/allowlist";
+import { READ_COMMANDS, POST_COMMANDS, ACCOUNT_WRITE_COMMANDS, ORGANISATION_WRITE_COMMANDS, CLEARING_COMMANDS } from "../src/core/allowlist";
 import { changedFields, diffOf, permissionsOf } from "../src/core/writes";
 
 const spec = JSON.parse(readFileSync("contract/openapi.json", "utf8"));
@@ -13,7 +13,7 @@ const walk = (d: string): string[] =>
 
 describe("boundary to the core", () => {
   it("every allowed command exists in the contract", () => {
-    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
+    for (const c of [...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS]) expect(spec.paths[`/v1/${c}`], c).toBeDefined();
   });
 
   it("read commands need read.*; only journal-documents:post needs journal.post", () => {
@@ -69,5 +69,12 @@ describe("organisation maintenance (the second write exception)", () => {
   });
   it("sends only changed fields", () => {
     expect(diffOf({ a: "1", b: null as string | null }, { a: "1", b: "x" })).toEqual({ b: "x" });
+  });
+});
+
+describe("clearing (the third write exception)", () => {
+  it("is exactly clearings:post and it needs clearing.post", () => {
+    expect([...CLEARING_COMMANDS]).toEqual(["clearings:post"]);
+    expect(spec.paths["/v1/clearings:post"].post["x-permission"]).toBe("clearing.post");
   });
 });

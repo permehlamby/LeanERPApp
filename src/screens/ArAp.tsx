@@ -5,8 +5,9 @@ import { useAsync } from "../app/hooks";
 import { usePages } from "../app/pages";
 import { Empty, Loading, Problem, todayIso } from "../app/ui";
 import { fmtAmount } from "../journal/decimal-ui";
+import { Clearing } from "./Clearing";
 
-type View = "items" | "partners" | "aging";
+type View = "items" | "clear" | "partners" | "aging";
 
 export function ArAp() {
   const { reads } = useServices();
@@ -38,6 +39,7 @@ export function ArAp() {
         <label>Pr. dato<input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
         <div className="tabs" role="group" aria-label="Visning">
           <button aria-pressed={view === "items"} onClick={() => setView("items")}>Åbne poster</button>
+          <button aria-pressed={view === "clear"} onClick={() => setView("clear")}>Udlign</button>
           <button aria-pressed={view === "partners"} onClick={() => setView("partners")}>Saldo pr. partner</button>
           <button aria-pressed={view === "aging"} onClick={() => setView("aging")}>Aldersfordeling</button>
         </div>
@@ -45,6 +47,7 @@ export function ArAp() {
       <Problem error={partners.error} />
       {!accountId && <Empty>Vælg en konto.</Empty>}
       {accountId && view === "items" && <OpenItems accountId={accountId} asOf={asOf} pc={pc} />}
+      {accountId && view === "clear" && <Clearing accountId={accountId} asOf={asOf} pc={pc} />}
       {accountId && view === "partners" && <PartnerBalances accountId={accountId} asOf={asOf} pc={pc} />}
       {accountId && view === "aging" && <Aging accountId={accountId} asOf={asOf} pc={pc} />}
     </section>
@@ -53,21 +56,40 @@ export function ArAp() {
 
 interface P { accountId: string; asOf: string; pc: (id: string | null | undefined) => string }
 
+const STATUS_LABEL: Record<string, string> = { OPEN: "Åben", PARTIAL: "Delvist udlignet", CLEARED: "Udlignet" };
+
 function OpenItems({ accountId, asOf, pc }: P) {
   const { reads } = useServices();
   const { company } = useCompany();
+  const [all, setAll] = useState(false);
+  const [partnerId, setPartnerId] = useState("");
   const pages = usePages(
-    (cursor) => reads.openItems({ company_id: company.company_id, account_id: accountId, as_of_date: asOf, include_cleared: false, limit: 200, cursor }),
-    [reads, company.company_id, accountId, asOf],
+    (cursor) => reads.openItems({ company_id: company.company_id, account_id: accountId, as_of_date: asOf, include_cleared: all, ...(partnerId ? { partner_id: partnerId } : {}), limit: 200, cursor }),
+    [reads, company.company_id, accountId, asOf, all, partnerId],
+  );
+  // The partner filter lists the partners of this account (from the partner balances), not only those on the loaded page.
+  const balances = useAsync(() => reads.partnerBalances({ company_id: company.company_id, account_id: accountId, as_of_date: asOf }), [reads, company.company_id, accountId, asOf]);
+  const partnerOptions = useMemo(
+    () => (balances.data?.rows ?? []).map((r) => ({ id: r.partner_id as string, label: pc(r.partner_id) })).filter((p) => p.id).sort((x, y) => x.label.localeCompare(y.label, undefined, { numeric: true })),
+    [balances.data, pc],
   );
   return (
     <>
+      <div className="bar">
+        <label>Partner
+          <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
+            <option value="">Alle partnere</option>
+            {partnerOptions.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </label>
+        <label className="check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Vis alle poster, også udlignede</label>
+      </div>
       <Loading on={pages.loading} />
       <Problem error={pages.error} />
-      {!pages.loading && !pages.error && !pages.items.length && <Empty>Ingen åbne poster.</Empty>}
+      {!pages.loading && !pages.error && !pages.items.length && <Empty>{all ? "Ingen poster." : "Ingen åbne poster."}</Empty>}
       {pages.items.length > 0 && (
         <table>
-          <thead><tr><th>Partner</th><th>Bilag</th><th>Bogført</th><th>Forfald</th><th className="num">Dage over</th><th className="num">Oprindeligt</th><th className="num">Åbent</th><th>Valuta</th></tr></thead>
+          <thead><tr><th>Partner</th><th>Bilag</th><th>Bogført</th><th>Forfald</th><th className="num">Dage over</th><th className="num">Oprindeligt</th><th className="num">Udlignet</th><th className="num">Åbent</th><th>Valuta</th><th>Status</th></tr></thead>
           <tbody>
             {pages.items.map((i) => (
               <tr key={`${i.document_id}-${i.line_no}`}>
@@ -75,10 +97,12 @@ function OpenItems({ accountId, asOf, pc }: P) {
                 <td>{i.document_number}</td>
                 <td>{i.posting_date}</td>
                 <td>{i.due_date ?? ""}</td>
-                <td className="num">{i.days_past_due > 0 ? i.days_past_due : ""}</td>
+                <td className="num">{i.days_past_due > 0 && i.cached_status !== "CLEARED" ? i.days_past_due : ""}</td>
                 <td className="num">{fmtAmount(i.original_tc)}</td>
+                <td className="num">{fmtAmount(i.cleared_tc)}</td>
                 <td className="num">{fmtAmount(i.remaining_tc)}</td>
                 <td>{i.currency_tc}</td>
+                <td>{STATUS_LABEL[i.cached_status] ?? i.cached_status}</td>
               </tr>
             ))}
           </tbody>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { createCoreClient } from "../core/client";
 import { createReads, type CoreCall, type Reads } from "../core/reads";
-import { createAccountWrites, createOrganisationWrites, permissionsOf, type AccountWrites, type OrganisationWrites } from "../core/writes";
+import { createAccountWrites, createOrganisationWrites, createClearingWrites, permissionsOf, type AccountWrites, type OrganisationWrites, type ClearingWrites } from "../core/writes";
 import { createJournalRepo, type JournalRepo } from "../journal/journal-repo";
 import { createSupabaseJournalStore } from "../journal/supabase-store";
 import type { JournalStore } from "../journal/post";
@@ -12,6 +12,7 @@ export interface Services {
   reads: Reads;
   accountWrites: AccountWrites;
   organisationWrites: OrganisationWrites;
+  clearingWrites: ClearingWrites;
   /** Permissions in the token of the signed-in user (read from the token; the core decides on every call). */
   permissions: () => Promise<string[]>;
   repo: JournalRepo;
@@ -37,7 +38,7 @@ export function ServicesProvider({ userEmail, children }: { userEmail: string; c
         return data.session.access_token;
       },
     }) as CoreCall;
-    return { call, reads: createReads(call), accountWrites: createAccountWrites(call), organisationWrites: createOrganisationWrites(call), permissions: async () => permissionsOf((await supabase.auth.getSession()).data.session?.access_token), repo: createJournalRepo(supabase), store: createSupabaseJournalStore(supabase), userEmail };
+    return { call, reads: createReads(call), accountWrites: createAccountWrites(call), organisationWrites: createOrganisationWrites(call), clearingWrites: createClearingWrites(call), permissions: async () => permissionsOf((await supabase.auth.getSession()).data.session?.access_token), repo: createJournalRepo(supabase), store: createSupabaseJournalStore(supabase), userEmail };
   }, [userEmail]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

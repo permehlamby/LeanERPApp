@@ -80,3 +80,7 @@ Kernen skal køre en version med `company-groups:*`, `companies:create/update` o
 ## Kopiering af opsætning (company.copy_setup)
 
 Kør `supabase/migrations/0008_company_copy_setup.sql`, giv brugeren `company.copy_setup` (`update public.app_user_access set permissions = permissions || array['company.copy_setup'] where user_id = '<bruger-id>';`) og log ind igen. Kernen skal have migration 0085. Vedligehold → Kopiér opsætning kopierer kontoplan, nummerserier, indstillinger og moms fra en anden firmakode til en kladde.
+
+## Udligning af åbne poster (clearing.post)
+
+Kør `supabase/migrations/0009_clearing.sql`, giv brugeren `clearing.post` (`update public.app_user_access set permissions = permissions || array['clearing.post'] where user_id = '<bruger-id>' and app_code = 'finance-ui';`) og log ind igen. Kør 0009 efter orders_0003 (constraintet deles af alle fire apps). Debitorer og kreditorer → Udlign: vælg partner, markér betaling og fakturaer, fordel automatisk eller ret beløbene, og udlign helt eller delvist.

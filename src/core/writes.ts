@@ -170,6 +170,36 @@ export function createOrganisationWrites(call: CoreCall) {
 }
 export type OrganisationWrites = ReturnType<typeof createOrganisationWrites>;
 
+export interface ClearingItemInput {
+  document_id: string;
+  line_no: number;
+  cleared_amount_tc: string;
+}
+export interface PostClearing {
+  company_id: string;
+  account_id: string;
+  partner_id: string;
+  clearing_date: string;
+  matching_ref?: string | null;
+  note?: string | null;
+  items: ClearingItemInput[];
+}
+export interface ClearedResult {
+  clearing_id: string;
+  clearing_date: string;
+  document_number?: string | null;
+  items: { item_no: number; document_id: string; line_no: number; amount_tc: string; status_after: string }[];
+}
+
+/** Clearing of open items: one command, clearings:post, method PAYMENT_ALLOCATION. One idempotency key per submitted allocation. */
+export function createClearingWrites(call: CoreCall) {
+  return {
+    post: async (req: PostClearing, key: string) =>
+      (await call<Envelope<ClearedResult>>("clearings:post", { ...req, clearing_method: "PAYMENT_ALLOCATION" }, key)).result,
+  };
+}
+export type ClearingWrites = ReturnType<typeof createClearingWrites>;
+
 /** Generic form of changedFields: only what differs from the current row. */
 export function diffOf<T extends object>(current: T, next: T): Partial<T> {
   const out: Partial<T> = {};

@@ -1,5 +1,5 @@
 // The only core commands this app may call. Everything else is refused before a request leaves the app.
-// READ = read.* permissions. POST = journal.post. ACCOUNT_WRITE = gl-accounts maintenance (write.config). Other master data changes, reversals, clearings and administration are NOT here.
+// READ = read.* permissions. POST = journal.post. ACCOUNT_WRITE = gl-accounts maintenance (write.config). Other master data changes, reversals and administration are NOT here (clearings:post is in CLEARING_COMMANDS).
 export const READ_COMMANDS = [
   "gl-accounts:list",
   "gl-accounts:get",
@@ -62,11 +62,16 @@ export const ORGANISATION_WRITE_COMMANDS = [
   "dimension-values:reactivate",
 ] as const;
 
+// Clearing of open items (clearing.post), a third deliberate exception requested by the owner of the core (2026-12-15): ONLY clearings:post, to allocate an
+// incoming payment (or any credit item) against one or more open items of a debtor or creditor, in full or in part. clearings:reset stays out.
+export const CLEARING_COMMANDS = ["clearings:post"] as const;
+
 export type ReadCommand = (typeof READ_COMMANDS)[number];
 export type PostCommand = (typeof POST_COMMANDS)[number];
 export type AccountWriteCommand = (typeof ACCOUNT_WRITE_COMMANDS)[number];
 export type OrganisationWriteCommand = (typeof ORGANISATION_WRITE_COMMANDS)[number];
-export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand | OrganisationWriteCommand;
+export type ClearingCommand = (typeof CLEARING_COMMANDS)[number];
+export type AllowedCommand = ReadCommand | PostCommand | AccountWriteCommand | OrganisationWriteCommand | ClearingCommand;
 
-const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS]);
+const ALL = new Set<string>([...READ_COMMANDS, ...POST_COMMANDS, ...ACCOUNT_WRITE_COMMANDS, ...ORGANISATION_WRITE_COMMANDS, ...CLEARING_COMMANDS]);
 export const isAllowed = (c: string): c is AllowedCommand => ALL.has(c);
