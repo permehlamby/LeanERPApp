@@ -13,9 +13,14 @@ import { TrialBalance } from "../screens/TrialBalance";
 import { Journal } from "../screens/Journal";
 import { Organisation } from "../screens/Organisation";
 import { ThemeSwitch } from "./ThemeSwitch";
+import { LangSwitch } from "./LangSwitch";
+import { applyUserPrefs } from "./userPrefs";
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const prefsUser = session?.user.id;
+  useEffect(() => { if (session) applyUserPrefs(session); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefsUser]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
@@ -93,6 +98,7 @@ function Shell() {
           </select>
         </label>
         <span className="spacer" />
+        <LangSwitch />
         <ThemeSwitch />
         <span className="small muted">{userEmail}</span>
         <button className="secondary" onClick={() => supabase.auth.signOut()}>Log ud</button>
